@@ -124,6 +124,31 @@ async def local_upload(request: Request):
         return error(422, "Cal àudio mono o estèreo de 12 segons a 15 minuts.")
 
 
+@app.post("/api/enrich")
+def enrich(request: Request, data: dict):
+    if not can_write(request):
+        raise HTTPException(403)
+    ai, uid = data.get("ai"), data.get("id")
+    if not isinstance(ai, dict) or not isinstance(uid, str):
+        raise HTTPException(400)
+    voice = ai.get("voice")
+    if (
+        ai.get("model") != "effnet-voice-v1"
+        or not isinstance(voice, list)
+        or not 1 <= len(voice) <= 451
+        or any(type(n) is not int or not 0 <= n <= 100 for n in voice)
+    ):
+        raise HTTPException(400)
+    with closing(sqlite3.connect(library.DB)) as db, db:
+        result = db.execute(
+            "UPDATE tracks SET meta=json_set(meta,'$.ai',json(?)) WHERE id=?",
+            (json.dumps({"model": ai["model"], "voice": voice}), uid),
+        )
+        if not result.rowcount:
+            raise HTTPException(404)
+    return {"ok": True}
+
+
 dist = library.ROOT / "frontend/dist"
 if dist.exists():
 

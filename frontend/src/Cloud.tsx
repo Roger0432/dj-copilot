@@ -64,6 +64,13 @@ export function Login() {
   );
 }
 
+export async function saveVoice(track: Track, file: Blob) {
+  const { analyzeVoice } = await import("./voice");
+  const ai = await analyzeVoice(file);
+  await post("enrich", { id: track.id, ai });
+  return { ...track, ai };
+}
+
 export function Uploader({
   added,
   cloud,
@@ -80,6 +87,19 @@ export function Uploader({
   const [progress, setProgress] = useState(""),
     [running, setRunning] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  async function enriched(track: Track, file: File) {
+    try {
+      setProgress("IA local · " + file.name);
+      return await saveVoice(track, file);
+    } catch {
+      setErrors((prev) => [
+        ...prev,
+        file.name +
+          " · Pista desada amb anàlisi bàsica. L’anàlisi de veu queda pendent.",
+      ]);
+      return track;
+    }
+  }
   async function importFiles(input: HTMLInputElement) {
     const songs = Array.from(input.files ?? []).filter((f) =>
       /\.(flac|mp3|wav)$/i.test(f.name),
@@ -113,7 +133,7 @@ export function Uploader({
               (await res.json().catch(() => null))?.error ||
                 "No s’ha pogut importar el fitxer.",
             );
-          added(await res.json());
+          added(await enriched(await res.json(), file));
           done++;
           continue;
         }
@@ -133,7 +153,7 @@ export function Uploader({
         const track = await (
           await post("analyze", { id, name: file.name, folder: target })
         ).json();
-        added(track);
+        added(await enriched(track, file));
         done++;
       } catch (error) {
         setErrors((prev) => [

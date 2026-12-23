@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { Track } from "./audio";
-import { Uploader } from "./Cloud";
+import { Uploader, saveVoice } from "./Cloud";
 import {
   counts,
   folderName,
@@ -22,7 +22,7 @@ import {
 } from "./catalog";
 
 export type Panel =
-  | { type: "upload" }
+  | { type: "upload" | "analyze" }
   | { type: "create"; items: Track[]; suggest: string }
   | {
       type: "edit" | "options" | "move" | "delete" | "rename" | "organize";
@@ -31,6 +31,7 @@ export type Panel =
 
 const titles = {
   upload: "Puja música",
+  analyze: "Analitza les pistes pendents",
   create: "Nova carpeta",
   edit: "Edita la cançó",
   options: "Opcions",
@@ -71,7 +72,7 @@ export function LibraryDialog({
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const type = panel.type;
-  const items = panel.type === "upload" ? [] : panel.items;
+  const items = "items" in panel ? panel.items : [];
   const first = items[0];
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -116,6 +117,30 @@ export function LibraryDialog({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
+  const pending = tracks.filter((t) => !t.ai && !t.error);
+  async function analyzePending() {
+    setBusy(true);
+    setError("");
+    let done = 0;
+    try {
+      for (const track of pending) {
+        setProgress(done + 1 + " / " + pending.length + " · " + track.title);
+        const audio = await fetch("/api/audio/" + encodeURIComponent(track.id));
+        if (!audio.ok) throw Error();
+        await saveVoice(track, await audio.blob());
+        done++;
+      }
+      saved("S’ha completat l’anàlisi de veu");
+    } catch {
+      setError(
+        "S’ha interromput l’anàlisi. Pots reprendre-la en aquest ordinador.",
+      );
+    } finally {
+      refresh();
+      setProgress("");
+      setBusy(false);
+    }
+  }
   async function submit() {
     if (busy || !selected.length) return;
     const destination = folder === NEW ? name.trim() : folder;
@@ -205,7 +230,7 @@ export function LibraryDialog({
       ? Trash2
       : type === "upload"
         ? Upload
-        : type === "organize"
+        : type === "organize" || type === "analyze"
           ? Sparkles
           : type === "create"
             ? FolderPlus
@@ -231,7 +256,25 @@ export function LibraryDialog({
           <X size={20} />
         </button>
       </div>
-      {type === "upload" ? (
+      {type === "analyze" ? (
+        <>
+          <p>
+            Es descarregarà l’àudio de {songCount(pending.length)} per detectar
+            la veu en aquest dispositiu. Fes-ho des de l’ordinador i mantén la
+            pestanya oberta fins que acabi.
+          </p>
+          <p aria-live="polite">{progress}</p>
+          {error && <p role="alert">{error}</p>}
+          <button
+            className="cta"
+            disabled={busy || !pending.length}
+            onClick={analyzePending}
+          >
+            <Sparkles size={16} />
+            Analitza amb IA
+          </button>
+        </>
+      ) : type === "upload" ? (
         <>
           <label>
             Carpeta de destinació

@@ -19,12 +19,24 @@ import {
   SlidersHorizontal,
   LogOut,
   Music2,
+  Crosshair,
+  Leaf,
+  PartyPopper,
+  Shuffle,
+  History,
 } from "lucide-react";
 import { Mixer, type Track } from "./audio";
 import { Cover } from "./Cover";
 import { Login } from "./Cloud";
 import { LibraryPage } from "./LibraryPage";
-import { planTransition, type Choice } from "./transition";
+import {
+  modes,
+  planTransition,
+  remember,
+  type Choice,
+  type Mode,
+  type Memory,
+} from "./transition";
 import { QueuePanel } from "./QueuePanel";
 import type { Change } from "./catalog";
 import "@fontsource-variable/manrope";
@@ -109,6 +121,38 @@ function Wave({
   );
 }
 
+const modeIcons = {
+  precise: Crosshair,
+  natural: Leaf,
+  party: PartyPopper,
+  creative: Shuffle,
+};
+function initialMode(): Mode {
+  try {
+    const saved = localStorage.getItem("dj.mode");
+    if (saved && Object.hasOwn(modes, saved)) return saved as Mode;
+  } catch {}
+  return "natural";
+}
+function sessionMixes(): Memory[] {
+  try {
+    const entries = JSON.parse(sessionStorage.getItem("dj.mixes") ?? "[]");
+    if (Array.isArray(entries))
+      return entries
+        .filter(
+          (p) =>
+            p &&
+            Number.isFinite(p.energy) &&
+            styles.some(([key]) => key === p.style),
+        )
+        .slice(-6);
+  } catch {}
+  return [];
+}
+function newSeed() {
+  return Math.floor(Math.random() * 2 ** 32);
+}
+
 function App() {
   const [cloud, setCloud] = useState(false),
     [login, setLogin] = useState(false);
@@ -136,9 +180,31 @@ function App() {
   const current = tracks.find((t) => t.id === order[0]);
   const next = tracks.find((t) => t.id === order[1]),
     locked = mixing || busy;
+  const [mode, setMode] = useState(initialMode);
+  const [recent, setRecent] = useState(sessionMixes);
+  const [seed, setSeed] = useState(newSeed);
+  const following = tracks.find((t) => t.id === order[2]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("dj.mode", mode);
+    } catch {}
+  }, [mode]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("dj.mixes", JSON.stringify(recent));
+    } catch {}
+  }, [recent]);
   const plan = useMemo(
-    () => (current && next ? planTransition(current, next, choice) : undefined),
-    [current, next, choice],
+    () =>
+      current && next
+        ? planTransition(current, next, choice, {
+            mode,
+            recent,
+            seed,
+            following,
+          })
+        : undefined,
+    [current, next, choice, mode, recent, seed, following],
   );
   const style = plan?.style ?? "smooth",
     bars = plan?.bars ?? 8;
@@ -177,7 +243,18 @@ function App() {
       cancelled = true;
       m.cancelPending();
     };
-  }, [generation, current?.id, next?.id, style, bars, automatic, mixing]);
+  }, [
+    generation,
+    current?.id,
+    next?.id,
+    style,
+    bars,
+    plan?.bar,
+    plan?.offset,
+    plan?.rate,
+    automatic,
+    mixing,
+  ]);
 
   useEffect(() => {
     let remote = false,
@@ -359,7 +436,9 @@ function App() {
         setTime(0);
       }
     };
-    m.onChange = () => {
+    m.onChange = (from, to, played) => {
+      setRecent((prev) => remember(prev, from, to, played));
+      setSeed(newSeed());
       advance();
       setMixing(false);
       setTime(m.active!.position(m.ctx.currentTime));
@@ -438,6 +517,7 @@ function App() {
               try {
                 const res = await fetch("/api/session", { method: "DELETE" });
                 if (!res.ok) throw Error();
+                sessionStorage.removeItem("dj.mixes");
                 location.reload();
               } catch {
                 setNotice("No s’ha pogut tancar la sessió. Torna-ho a provar.");
@@ -563,6 +643,35 @@ function App() {
                   {automatic ? "Automàtica" : "Manual"}
                 </button>
               </div>
+              <div className="mode-title">
+                <h3>Creativitat</h3>
+                {next && current.ai && next.ai && (
+                  <span className="ai-count">
+                    <AudioLines size={14} />
+                    Veus · IA
+                  </span>
+                )}
+              </div>
+              <div className="modes" role="group" aria-label="Creativitat">
+                {(Object.keys(modes) as Mode[]).map((id) => {
+                  const Icon = modeIcons[id];
+                  return (
+                    <button
+                      key={id}
+                      disabled={locked}
+                      aria-pressed={mode === id}
+                      onClick={() => {
+                        setMode(id);
+                        setChoice(undefined);
+                      }}
+                    >
+                      <Icon size={17} />
+                      {modes[id][0]}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mode-description">{modes[mode][1]}</p>
               {next && plan ? (
                 <div className="proposal">
                   <p>
@@ -596,6 +705,30 @@ function App() {
                 <p className="no-plan">
                   Afegeix una pista per preparar la transició.
                 </p>
+              )}
+              {recent.length > 0 && (
+                <div className="mix-memory">
+                  <History size={14} /> <span>Últimes mescles</span>
+                  {recent.map(({ style, bars }, i) => {
+                    const [, name, Icon] = styles.find(
+                      ([key]) => key === style,
+                    )!;
+                    return (
+                      <Icon
+                        size={15}
+                        key={i}
+                        aria-label={name + " · " + bars + " compassos"}
+                      />
+                    );
+                  })}
+                  <button
+                    disabled={locked}
+                    onClick={() => setRecent([])}
+                    aria-label="Esborra la memòria de sessió"
+                  >
+                    Esborra
+                  </button>
+                </div>
               )}
               <h3>Estil</h3>
               <div className="styles">

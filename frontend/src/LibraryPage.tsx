@@ -208,6 +208,20 @@ export function LibraryPage({
                 (mins % 60) +
                 " min"}
           </p>
+          {!loading && tracks.length > 0 && (
+            <small className="ai-count">
+              <Sparkles size={13} /> Veu analitzada amb IA ·{" "}
+              {tracks.filter((t) => t.ai).length}/{tracks.length}
+              {tracks.some((t) => !t.ai && !t.error) && (
+                <button
+                  disabled={!online}
+                  onClick={() => setPanel({ type: "analyze" })}
+                >
+                  Analitza les pendents
+                </button>
+              )}
+            </small>
+          )}
         </div>
         <button
           className="cta"

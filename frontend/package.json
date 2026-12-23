@@ -15,7 +15,9 @@
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
     "@vercel/blob": "^3.0.1",
+    "fft.js": "^4.0.4",
     "lucide-react": "^1.96.0",
+    "onnxruntime-web": "^1.22.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

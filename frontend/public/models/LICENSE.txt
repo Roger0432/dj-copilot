@@ -1,0 +1,7 @@
+Discogs-EffNet and Voice/Instrumental classification, Music Technology Group, Universitat Pompeu Fabra.
+Original ONNX weights unmodified, licensed CC BY-NC-SA 4.0
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+https://essentia.upf.edu/models.html
+effnet.onnx: https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx
+voice.onnx: https://essentia.upf.edu/models/classification-heads/voice_instrumental/voice_instrumental-discogs-effnet-1.onnx (Pablo Alonso)
+

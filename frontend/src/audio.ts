@@ -10,6 +10,7 @@ export type Track = {
   beats: number[];
   bars: number[];
   peaks: number[];
+  ai?: { model: "effnet-voice-v1"; voice: number[] };
   demo: boolean;
   error?: string;
   sections: { intro: number; verse: number; drop: number; outro: number };
@@ -113,7 +114,7 @@ export class Mixer {
     this.incoming = undefined;
   }
   onFinish = () => {};
-  onChange = () => {};
+  onChange: (from: Track, to: Track, plan: Plan) => void = () => {};
   stop() {
     this.cancelPending();
     this.pending = undefined;
@@ -245,7 +246,7 @@ export class Mixer {
       feedback.gain.value = 0.44;
       send.gain.value = 0;
       ramp(send.gain, 0, 0.4, start, start + 0.18);
-      ramp(send.gain, 0.4, 0, start + fade * 0.6, start+fade);
+      ramp(send.gain, 0.4, 0, start + fade * 0.6, start + fade);
       a.source.connect(send).connect(delay).connect(this.master);
       const room = ctx.createConvolver(),
         wet = ctx.createGain();
@@ -302,7 +303,7 @@ export class Mixer {
       this.active = b;
       this.incoming = undefined;
       b.source.onended = () => this.onFinish();
-      this.onChange();
+      this.onChange(a.track, next, { ...plan, bar });
     };
     a.source.stop(end);
     return bar;
