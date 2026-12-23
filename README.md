@@ -1,0 +1,57 @@
+# DJ Copilot
+
+Mesclador web privat en català per a l’acompanyant del cotxe. Els fitxers, l’anàlisi i la reproducció es mantenen al servidor propi i al navegador.
+
+## Prova ràpida
+
+En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.
+
+1. Prem ▶ i escolta la pista actual. Pots tocar la forma d’ona o els noms de les seccions per saltar-hi.
+2. Tria una pista des de **Biblioteca**. Puja-la amb la fletxa fins al primer lloc de la cua o prem **Ordre intel·ligent** per combinar proximitat de tempo i compatibilitat Camelot.
+3. Tria estil i durada. Prem **Mescla al següent compàs**. Si la música estava aturada, el botó també arrenca la reproducció.
+4. Durant la mescla pots posar en pausa tots dos reproductors. La pista entrant recupera el tempo original durant un compàs. En el tall de festa i la frenada, la durada seleccionada determina quant temps es manté el tempo sincronitzat. El canvi audible és ràpid.
+
+Copia fitxers complets MP3, WAV o FLAC de 12 segons o més a `music/`. El nom recomanat és `Artista - Títol.flac`. El servidor comprova la carpeta cada cinc segons i la biblioteca es refresca cada vuit segons. La primera anàlisi pot trigar. Els errors queden registrats fins que es modifica el fitxer. La cua és temporal. En carregar la pàgina s’agafen fins a cinc pistes analitzades. Pots retirar les demos movent la carpeta `music/demo/` fora de `music/`.
+
+## Instal·lació des de zero
+
+Calen Python 3.12 i Node.js 24 amb npm. En PowerShell, des d’una còpia nova del projecte amb Python al PATH, executa
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m backend.demo
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+.\start.ps1
+```
+
+El pas de les demos és opcional. En altres sistemes, amb l’entorn activat i el frontend compilat, executa `python -m uvicorn backend.main:app --port 8086`. Per desenvolupar, executa el backend al port 8000 i `npm run dev` dins de `frontend/`.
+
+Per provar-ho al mòbil dins d’una xarxa privada de confiança, inicia una altra instància amb el servidor anterior aturat, `.\start.ps1 -BindAddress 0.0.0.0`, i obre `http://IP_DEL_PC:8086` al mòbil. Aquesta opció escolta a totes les interfícies i qualsevol dispositiu amb accés al port pot llegir la música. No hi ha autenticació ni HTTPS. Mantén el port fora d’Internet.
+
+## Estructura i stack
+
+| Ruta | Responsabilitat |
+| --- | --- |
+| backend/main.py | FastAPI 0.168.4, Uvicorn 0.58.0, SQLite, fil d’anàlisi i HTTP Range amb FileResponse |
+| backend/analysis.py | SoundFile 0.14.0, NumPy 2.5.5 i SciPy 1.18.1 per al processament de senyal |
+| backend/demo.py | Generació local de sis pistes sintètiques originals amb tempo conegut |
+| music/ | Àudio privat, exclòs del control de versions |
+| data/ | SQLite, registres i captures de prova locals |
+| frontend/src/main.tsx | React 19.3.1, TypeScript 5.9.3 i Vite 7.3.8, biblioteca i cua |
+| frontend/src/audio.ts | Web Audio API, dos reproductors, EQ de tres bandes, eco, reverberació i ordre Camelot |
+| frontend/src/Cover.tsx i style.css | Portades SVG generades, disseny adaptable i tipografia local |
+
+`GET /api/tracks` retorna les metadades i les posicions en segons de cada temps, compàs i secció. `GET /api/audio/{id}` serveix el fitxer original. El navegador descodifica les pistes senceres en AudioBuffer abans de programar les fonts i els paràmetres amb AudioContext.currentTime. La memòria necessària augmenta amb la durada, la freqüència de mostreig i el nombre de canals.
+
+## Validació
+
+Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, executa `python -m unittest backend.test_demo` amb les dependències instal·lades. Dins de `frontend/`, executa `npx playwright install chromium` i `npm test`. La prova comprova la cua, la pausa i el canvi de títol en els quatre estils, i desa captures de mòbil i escriptori. No mesura la qualitat perceptiva del so.
+
+## Límits de la primera versió
+
+- El detector estima un tempo constant, aproximadament entre 80 i 176 BPM, amb flux espectral i autocorrelació. Assumeix 4/4. Les seccions es calculen per canvis d’energia i la tonalitat per perfils cromàtics. No hi ha cap model d’IA entrenat.
+- La mescla es dispara manualment. En arribar al final sense demanar una mescla, la cua avança sense transició programada. Si queda poca pista, el motor escurça la mescla.
+- Canviar playbackRate també modifica el to. L’ordre harmònic usa la tonalitat original i no fa correcció tonal.
+- El comportament amb el mòbil bloquejat, Bluetooth i navegadors iOS requereix proves en dispositius físics.

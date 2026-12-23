@@ -1,0 +1,522 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  AudioLines,
+  Library,
+  Play,
+  Pause,
+  SkipForward,
+  SkipBack,
+  Waves,
+  Zap,
+  Disc3,
+  Radio,
+  ArrowRightLeft,
+  ListMusic,
+  Sparkles,
+  Plus,
+  X,
+  ChevronUp,
+  Volume2,
+  VolumeX,
+  Check,
+  Music2,
+} from "lucide-react";
+import { Mixer, smartOrder, type Track, type Style } from "./audio";
+import { Cover } from "./Cover";
+import "@fontsource-variable/manrope";
+import "./style.css";
+
+const styles = [
+  ["smooth", "Mescla suau", Waves],
+  ["drop", "De festa", Zap],
+  ["echo", "Amb eco", Radio],
+  ["vinyl", "Frenada de vinil", Disc3],
+] as const;
+const fmt = (n: number) =>
+  Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
+const sections = ["Intro", "Estrofa", "Drop", "Outro"];
+const palette = ["#56d8e6", "#a185ff", "#ff759f", "#ffc471"];
+function Wave({
+  track: t,
+  time,
+  seek,
+  locked,
+}: {
+  track: Track;
+  time: number;
+  seek: (s: number) => void;
+  locked: boolean;
+}) {
+  const points = Object.values(t.sections);
+  const percent = (n: number) => (n / t.duration) * 100 + "%";
+  return (
+    <div className="wave">
+      <div className="markers">
+        {points.map((s, i) => (
+          <button
+            key={i}
+            style={{ left: percent(s), color: palette[i] }}
+            disabled={locked}
+            onClick={() => seek(s)}
+          >
+            {sections[i]}
+          </button>
+        ))}
+      </div>
+      <div className="plot">
+        <svg viewBox="0 0 720 80" preserveAspectRatio="none">
+          {t.peaks.map((v, i) => {
+            const h = 3 + v * 75;
+            const section = points.findLastIndex(
+              (s) => s <= (i * t.duration) / 720,
+            );
+            return (
+              <rect
+                key={i}
+                x={i}
+                width=".88"
+                y={40 - h / 2}
+                height={h}
+                fill={palette[section]}
+                opacity={(i * t.duration) / 720 < time ? 0.38 : 1}
+              />
+            );
+          })}
+        </svg>
+        <div className="needle" style={{ left: percent(time) }} />
+        <input
+          type="range"
+          min="0"
+          max={t.duration - 0.01}
+          step=".01"
+          value={time}
+          aria-label="Posició"
+          disabled={locked}
+          onChange={(e) => seek(+e.target.value)}
+        />
+      </div>
+      <div className="times">
+        <span>{fmt(time)}</span>
+        <span>{fmt(t.duration)}</span>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [tracks, setTracks] = useState<Track[]>([]),
+    [order, setOrder] = useState<string[]>([]);
+  const [history, setHistory] = useState<string[]>([]);
+  const [playing, setPlaying] = useState(false),
+    [busy, setBusy] = useState(false);
+  const [time, setTime] = useState(0),
+    [style, setStyle] = useState<Style>("smooth");
+  const [bars, setBars] = useState(8),
+    [volume, setVolume] = useState(0.78);
+  const [mixing, setMixing] = useState(false),
+    [library, setLibrary] = useState(false);
+  const [notice, setNotice] = useState(""),
+    [online, setOnline] = useState(false);
+  const mixer = useRef<Mixer | null>(null),
+    initialized = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = tracks.find((t) => t.id === order[0]);
+  const queue = order
+    .slice(1)
+    .map((id) => tracks.find((t) => t.id === id)!)
+    .filter(Boolean);
+  const next = queue[0],
+    locked = mixing || busy;
+  useEffect(() => {
+    async function refresh() {
+      try {
+        const res = await fetch("/api/tracks");
+        if (!res.ok) throw Error();
+        const all: Track[] = await res.json();
+        setOnline(true);
+        setTracks((prev) =>
+          JSON.stringify(prev) === JSON.stringify(all) ? prev : all,
+        );
+        const valid = all.filter((t) => !t.error);
+        if (!initialized.current && valid.length) {
+          initialized.current = true;
+          setOrder(valid.slice(0, 5).map((t) => t.id));
+        } else
+          setOrder((prev) =>
+            prev.filter((id) => valid.some((t) => t.id === id)),
+          );
+      } catch {
+        setOnline(false);
+      }
+    }
+    void refresh();
+    const id = setInterval(refresh, 8000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => {
+      const m = mixer.current;
+      if (m?.active)
+        setTime(
+          Math.min(
+            m.active.track.duration,
+            m.active.position(m.ctx.currentTime),
+          ),
+        );
+    }, 65);
+    return () => clearInterval(id);
+  }, [playing]);
+  useEffect(() => {
+    if (current) mixer.current?.prepare(current, next);
+  }, [current, next, playing]);
+  useEffect(() => {
+    if (library) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [library]);
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(""), 3500);
+    return () => clearTimeout(id);
+  }, [notice]);
+  function connect() {
+    const m = (mixer.current ??= new Mixer());
+    m.master.gain.value = volume;
+    return m;
+  }
+  async function run(action: (m: Mixer) => Promise<void>) {
+    setBusy(true);
+    try {
+      await action(connect());
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Error de reproducció");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function start(t: Track, offset = 0, autoplay = true, change?: () => void) {
+    void run(async (m) => {
+      if (autoplay) await m.ctx.resume();
+      else await m.ctx.suspend();
+      const buffer = await m.load(t);
+      m.play(t, buffer, offset);
+      change?.();
+      setPlaying(autoplay);
+      setTime(offset);
+    });
+  }
+  function advance() {
+    setHistory((h) => [order[0], ...h]);
+    setOrder((q) => q.slice(1));
+  }
+  function skip() {
+    if (next) start(next, 0, true, advance);
+  }
+  function previous() {
+    const prev = tracks.find((t) => t.id === history[0]);
+    if (!prev || time > 3) start(current!, 0, playing);
+    else
+      start(prev, 0, true, () => {
+        setHistory((h) => h.slice(1));
+        setOrder((q) => [prev.id, ...q.filter((id) => id !== prev.id)]);
+      });
+  }
+  if (mixer.current) {
+    const m = mixer.current;
+    m.onFinish = () => {
+      if (next) skip();
+      else {
+        m.active = undefined;
+        setPlaying(false);
+        setTime(0);
+      }
+    };
+    m.onChange = () => {
+      advance();
+      setMixing(false);
+      setTime(m.active!.position(m.ctx.currentTime));
+    };
+  }
+  function toggle() {
+    if (!mixer.current?.active) return start(current!, time);
+    void run(async (m) => {
+      if (playing) await m.ctx.suspend();
+      else await m.ctx.resume();
+      setPlaying(!playing);
+    });
+  }
+  function mix() {
+    if (!next || !current) return;
+    void run(async (m) => {
+      await m.ctx.resume();
+      const [a, b] = await Promise.all([m.load(current), m.load(next)]);
+      if (!m.active) m.play(current, a, time);
+      setPlaying(true);
+      m.mix(next, b, style, bars);
+      setMixing(true);
+    });
+  }
+  function adjust(v: number) {
+    setVolume(v);
+    if (mixer.current)
+      mixer.current.master.gain.setTargetAtTime(
+        v,
+        mixer.current.ctx.currentTime,
+        0.015,
+      );
+  }
+  function art(t: Track) {
+    return <Cover index={tracks.indexOf(t)} />;
+  }
+  function metadata(t: Track) {
+    return (
+      <span className="meta">
+        <b>{Math.round(t.bpm)} BPM</b>
+        <b>{t.key}</b>
+      </span>
+    );
+  }
+  return (
+    <main>
+      <header>
+        <div className="logo">
+          <AudioLines strokeWidth={3} /> DJ Copilot
+        </div>
+        <div className={"status " + (online ? "" : "offline")}>
+          <i />
+          {online ? "Servidor connectat" : "Sense connexió"}
+        </div>
+        <button className="library" onClick={() => setLibrary(true)}>
+          <Library size={18} /> Biblioteca
+        </button>
+      </header>
+      {current ? (
+        <>
+          <section className="player">
+            {art(current)}
+            <div className="info">
+              <strong className="live">
+                <AudioLines size={16} />{" "}
+                {mixing
+                  ? "EN TRANSICIÓ"
+                  : playing
+                    ? "SONANT ARA"
+                    : "PISTA ACTUAL"}
+              </strong>
+              <h1>{current.title}</h1>
+              <p>{current.artist}</p>
+              {metadata(current)}
+            </div>
+            <Wave
+              track={current}
+              time={time}
+              locked={locked}
+              seek={(s) => start(current, s, playing)}
+            />
+            <div className="controls">
+              <button
+                aria-label="Anterior"
+                disabled={locked}
+                onClick={previous}
+              >
+                <SkipBack fill="currentColor" />
+              </button>
+              <button
+                className="play"
+                disabled={busy}
+                aria-label={playing ? "Pausa" : "Reprodueix"}
+                onClick={toggle}
+              >
+                {playing ? (
+                  <Pause fill="currentColor" />
+                ) : (
+                  <Play fill="currentColor" />
+                )}
+              </button>
+              <button
+                aria-label="Següent"
+                disabled={locked || !next}
+                onClick={skip}
+              >
+                <SkipForward fill="currentColor" />
+              </button>
+              <div className="volume">
+                <button
+                  aria-label="Silenci"
+                  onClick={() => adjust(volume ? 0 : 0.78)}
+                >
+                  {volume ? <Volume2 size={19} /> : <VolumeX size={19} />}
+                </button>
+                <input
+                  aria-label="Volum"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".01"
+                  value={volume}
+                  onChange={(e) => adjust(+e.target.value)}
+                />
+              </div>
+            </div>
+          </section>
+          <div className="columns">
+            <section className="transition">
+              <h2>
+                <ArrowRightLeft />
+                Transició
+              </h2>
+              {next && (
+                <p className="upnext">
+                  A continuació · <b>{next.title}</b>
+                </p>
+              )}
+              <h3>Estil</h3>
+              <div className="styles">
+                {styles.map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    disabled={locked}
+                    aria-pressed={style === key}
+                    onClick={() => setStyle(key)}
+                  >
+                    <Icon />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <h3>Durada</h3>
+              <div className="duration">
+                {["Curta", "Mitjana", "Llarga"].map((l, i) => (
+                  <button
+                    key={i}
+                    disabled={locked}
+                    aria-pressed={bars === 4 * 2 ** i}
+                    onClick={() => setBars(4 * 2 ** i)}
+                  >
+                    {l}
+                    <small>{4 * 2 ** i} compassos</small>
+                  </button>
+                ))}
+              </div>
+              <button className="cta" disabled={locked || !next} onClick={mix}>
+                <AudioLines />
+                {mixing
+                  ? "Mesclant amb " + next?.title
+                  : busy
+                    ? "Carregant…"
+                    : next
+                      ? "Mescla al següent compàs"
+                      : "Afegeix una pista a la cua"}
+              </button>
+            </section>
+            <section className="queue">
+              <div className="row">
+                <h2>
+                  <ListMusic />
+                  Cua <span>{queue.length}</span>
+                </h2>
+                <button
+                  className="sort"
+                  disabled={locked || queue.length < 2}
+                  aria-label="Ordenar cua intel·ligentment"
+                  onClick={() => {
+                    setOrder([
+                      current.id,
+                      ...smartOrder(current, queue).map((t) => t.id),
+                    ]);
+                    setNotice("Cua ordenada per ritme i tonalitat");
+                  }}
+                >
+                  <Sparkles size={16} />
+                  Ordre intel·ligent
+                </button>
+              </div>
+              {queue.map((t, i) => (
+                <div className="track" key={t.id}>
+                  {art(t)}
+                  <div className="name">
+                    <b>{t.title}</b>
+                    <small>{t.artist}</small>
+                  </div>
+                  {metadata(t)}
+                  <button
+                    aria-label={"Puja " + t.title}
+                    disabled={locked || !i}
+                    onClick={() => {
+                      const ids = [...order];
+                      [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+                      setOrder(ids);
+                    }}
+                  >
+                    <ChevronUp size={18} />
+                  </button>
+                  <button
+                    aria-label={"Treu " + t.title}
+                    disabled={locked}
+                    onClick={() => setOrder(order.filter((id) => t.id !== id))}
+                  >
+                    <X size={17} />
+                  </button>
+                </div>
+              ))}
+              <button className="add" onClick={() => setLibrary(true)}>
+                <Plus size={18} /> Afegeix pistes
+              </button>
+            </section>
+          </div>
+        </>
+      ) : (
+        <section className="empty">
+          <Music2 />
+          <h2>
+            {online
+              ? "Biblioteca buida o en anàlisi"
+              : "Connectant amb el servidor…"}
+          </h2>
+          <p>Desa fitxers MP3, WAV o FLAC a music/.</p>
+        </section>
+      )}
+      <dialog ref={dialog} onClose={() => setLibrary(false)}>
+        <div className="row">
+          <h2>
+            <Library />
+            Biblioteca
+          </h2>
+          <button aria-label="Tanca" onClick={() => setLibrary(false)}>
+            <X />
+          </button>
+        </div>
+        <p>Les pistes noves de music/ apareixen aquí després de l’anàlisi.</p>
+        {tracks.map((t) => (
+          <div key={t.id} className="track">
+            {art(t)}
+            <div className="name">
+              <b>{t.title}</b>
+              <small>
+                {t.artist}
+                {t.demo ? " · Demo" : ""}
+              </small>
+            </div>
+            {t.error ? (
+              <small>Error d’anàlisi</small>
+            ) : (
+              <>
+                {metadata(t)}
+                <button
+                  aria-label={"Afegeix " + t.title}
+                  disabled={order.includes(t.id) || locked}
+                  onClick={() => setOrder([...order, t.id])}
+                >
+                  {order.includes(t.id) ? <Check /> : <Plus />}
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+      </dialog>
+      {notice && <div role="status">{notice}</div>}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
