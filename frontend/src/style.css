@@ -619,3 +619,60 @@ dialog p {
     color: white;
   }
 }
+.login {
+  min-height: 94vh;
+  display: grid;
+  place-items: center;
+}
+.login section {
+  width: min(100%, 430px);
+  padding: clamp(22px, 6vw, 36px);
+  background: linear-gradient(125deg, #282331, #19191f 70%);
+}
+.login h1 {
+  font-size: 26px;
+  margin: 36px 0 8px;
+}
+.login label {
+  display: block;
+  font-weight: 650;
+  margin-top: 28px;
+}
+.login input {
+  display: block;
+  cursor: text;
+  width: 100%;
+  margin-top: 8px;
+  background: #111116;
+  border: 1px solid #494950;
+  padding: 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 16px;
+}
+.login p,
+.uploader p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+[role="alert"] {
+  color: #ff95a8;
+  margin-top: 10px;
+}
+.uploader {
+  margin: 20px 0;
+}
+.uploader .row {
+  gap: 10px;
+}
+.uploader button {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  min-height: 48px;
+  padding: 0 6px;
+}
+.empty .cta {
+  max-width: 250px;
+  margin: 22px auto 0;
+}

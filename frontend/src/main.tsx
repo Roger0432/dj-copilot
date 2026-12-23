@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Mixer, smartOrder, type Track, type Style } from "./audio";
 import { Cover } from "./Cover";
+import { Login, Uploader } from "./Cloud";
 import "@fontsource-variable/manrope";
 import "./style.css";
 
@@ -105,6 +106,8 @@ function Wave({
 }
 
 function App() {
+  const [cloud, setCloud] = useState(false),
+    [login, setLogin] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]),
     [order, setOrder] = useState<string[]>([]);
   const [history, setHistory] = useState<string[]>([]);
@@ -129,10 +132,19 @@ function App() {
   const next = queue[0],
     locked = mixing || busy;
   useEffect(() => {
+    let remote = false;
     async function refresh() {
+      if (remote) return;
       try {
         const res = await fetch("/api/tracks");
+        if (res.status === 401) {
+          remote = true;
+          setLogin(true);
+          return;
+        }
         if (!res.ok) throw Error();
+        remote = res.headers.get("X-DJ-Cloud") === "1";
+        setCloud(remote);
         const all: Track[] = await res.json();
         setOnline(true);
         setTracks((prev) =>
@@ -277,6 +289,7 @@ function App() {
       </span>
     );
   }
+  if (login) return <Login />;
   return (
     <main>
       <header>
@@ -469,12 +482,24 @@ function App() {
       ) : (
         <section className="empty">
           <Music2 />
-          <h2>
-            {online
-              ? "Biblioteca buida o en anàlisi"
-              : "Connectant amb el servidor…"}
-          </h2>
-          <p>Desa fitxers MP3, WAV o FLAC a music/.</p>
+          {cloud ? (
+            <>
+              <h2>La teva biblioteca és buida</h2>
+              <p>Tria fitxers o una carpeta per començar a mesclar.</p>
+              <button className="cta" onClick={() => setLibrary(true)}>
+                <Plus /> Puja música
+              </button>
+            </>
+          ) : (
+            <>
+              <h2>
+                {online
+                  ? "Biblioteca buida o en anàlisi"
+                  : "Connectant amb el servidor…"}
+              </h2>
+              <p>Desa fitxers MP3, WAV o FLAC a music/.</p>
+            </>
+          )}
         </section>
       )}
       <dialog ref={dialog} onClose={() => setLibrary(false)}>
@@ -487,7 +512,16 @@ function App() {
             <X />
           </button>
         </div>
-        <p>Les pistes noves de music/ apareixen aquí després de l’anàlisi.</p>
+        {cloud ? (
+          <Uploader
+            added={(t) => {
+              setTracks((prev) => [...prev, t]);
+              setOrder((prev) => (prev.length < 5 ? [...prev, t.id] : prev));
+            }}
+          />
+        ) : (
+          <p>Les pistes noves de music/ apareixen aquí després de l’anàlisi.</p>
+        )}
         {tracks.map((t) => (
           <div key={t.id} className="track">
             {art(t)}
