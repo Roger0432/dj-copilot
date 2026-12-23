@@ -22,6 +22,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { Swipe } from "./Swipe";
 import type { Track } from "./audio";
 import { compare, counts, matches, songCount, type Change } from "./catalog";
 import { LibraryDialog, type Panel } from "./LibraryDialog";
@@ -36,6 +37,7 @@ type Props = {
   locked: boolean;
   toggle: () => void;
   play: (t: Track) => void;
+  remove: (id: string) => void;
   enqueue: (ids: string[]) => void;
   notify: (message: string) => void;
   onChange: (c: Change) => void;
@@ -64,6 +66,7 @@ export function LibraryPage({
   toggle,
   play,
   enqueue,
+  remove,
   notify,
   onChange,
   refresh,
@@ -96,6 +99,11 @@ export function LibraryPage({
   );
   const picked = visible.filter((t) => selected.includes(t.id));
   const activeFolder = filter.kind === "folder" ? filter.name : null;
+  const folderItems = activeFolder
+    ? tracks
+        .filter((t) => t.folder === activeFolder)
+        .sort((a, b) => sorts[sort](a, b) || sorts.title(a, b))
+    : [];
   const selection = picked.length > 0;
   useEffect(() => {
     // A rename or deletion can remove the last song matching the current filter.
@@ -125,6 +133,10 @@ export function LibraryPage({
       );
     } else notify("Les pistes ja són a la cua o no es poden reproduir.");
     setSelected([]);
+  }
+  function takeOut(t: Track) {
+    remove(t.id);
+    notify("S’ha tret de la cua · " + t.title);
   }
   function showNew() {
     setPanel({
@@ -356,7 +368,13 @@ export function LibraryPage({
                 </>
               ) : (
                 <>
-                  <b>{listName}</b>
+                  {activeFolder ? (
+                    <Swipe add={!locked ? () => add(folderItems) : undefined}>
+                      <b className="folder-label">{listName}</b>
+                    </Swipe>
+                  ) : (
+                    <b>{listName}</b>
+                  )}
                   <small>{visible.length}</small>
                   {activeFolder && (
                     <button
@@ -365,9 +383,7 @@ export function LibraryPage({
                       onClick={() =>
                         setPanel({
                           type: "rename",
-                          items: tracks.filter(
-                            (t) => t.folder === activeFolder,
-                          ),
+                          items: folderItems,
                         })
                       }
                     >
@@ -377,12 +393,16 @@ export function LibraryPage({
                   <span className="filler" />
                   {!!visible.length && (
                     <button
-                      className="add-all"
+                      className={
+                        "add-all" + (activeFolder ? " folder-add" : "")
+                      }
                       disabled={locked}
-                      onClick={() => add(visible)}
+                      onClick={() => add(activeFolder ? folderItems : visible)}
                     >
                       <ListPlus size={18} />
-                      Afegeix-les totes a la cua
+                      {activeFolder
+                        ? "Afegeix carpeta"
+                        : "Afegeix-les totes a la cua"}
                     </button>
                   )}
                 </>
@@ -412,118 +432,135 @@ export function LibraryPage({
               const sound = current && playing;
               const color = parseInt(t.id.slice(0, 4), 16) % 6 || 0;
               return (
-                <div
-                  className={"record" + (checked ? " selected" : "")}
+                <Swipe
                   key={t.id}
+                  add={
+                    !locked && !inQueue && !t.error ? () => add([t]) : undefined
+                  }
+                  remove={
+                    inQueue && !current && !locked
+                      ? () => takeOut(t)
+                      : undefined
+                  }
                 >
-                  <input
-                    aria-label={"Selecciona " + t.title}
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setSelected((prev) =>
-                        checked
-                          ? prev.filter((id) => id !== t.id)
-                          : [...prev, t.id],
-                      )
-                    }
-                  />
-                  <button
-                    aria-label={(sound ? "Pausa " : "Reprodueix ") + t.title}
-                    className={
-                      "album album-" + color + (sound ? " sounding" : "")
-                    }
-                    disabled={locked || !!t.error}
-                    onClick={() => (current ? toggle() : play(t))}
-                  >
-                    {sound ? (
-                      <Pause size={15} fill="currentColor" />
-                    ) : (
-                      <Play size={15} fill="currentColor" />
-                    )}
-                  </button>
-                  <button
-                    className="record-info"
-                    onClick={() => setPanel({ type: "edit", items: [t] })}
-                    title={t.title + " · " + t.artist}
-                  >
-                    <b>
-                      {sound && <AudioLines size={14} />}
-                      {t.title}
-                    </b>
-                    <small>
-                      {t.artist}
-                      {t.folder && t.folder !== t.artist && (
-                        <span className="compact-folder"> · {t.folder}</span>
+                  <div className={"record" + (checked ? " selected" : "")}>
+                    <input
+                      aria-label={"Selecciona " + t.title}
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelected((prev) =>
+                          checked
+                            ? prev.filter((id) => id !== t.id)
+                            : [...prev, t.id],
+                        )
+                      }
+                    />
+                    <button
+                      aria-label={(sound ? "Pausa " : "Reprodueix ") + t.title}
+                      className={
+                        "album album-" + color + (sound ? " sounding" : "")
+                      }
+                      disabled={locked || !!t.error}
+                      onClick={() => (current ? toggle() : play(t))}
+                    >
+                      {sound ? (
+                        <Pause size={15} fill="currentColor" />
+                      ) : (
+                        <Play size={15} fill="currentColor" />
                       )}
-                    </small>
-                  </button>
-                  <span className="record-folder" title={t.folder}>
-                    {t.folder && (
+                    </button>
+                    <button
+                      className="record-info"
+                      onClick={() => setPanel({ type: "edit", items: [t] })}
+                      title={t.title + " · " + t.artist}
+                    >
+                      <b>
+                        {sound && <AudioLines size={14} />}
+                        {t.title}
+                      </b>
+                      <small>
+                        {t.artist}
+                        {t.folder && t.folder !== t.artist && (
+                          <span className="compact-folder"> · {t.folder}</span>
+                        )}
+                      </small>
+                    </button>
+                    <span className="record-folder" title={t.folder}>
+                      {t.folder && (
+                        <>
+                          <Folder size={14} />
+                          <span>{t.folder}</span>
+                        </>
+                      )}
+                    </span>
+                    {t.error ? (
+                      <small className="bad-record">Error d’anàlisi</small>
+                    ) : (
                       <>
-                        <Folder size={14} />
-                        <span>{t.folder}</span>
+                        <span className="record-bpm">
+                          {Math.round(t.bpm)} <small>BPM</small>
+                        </span>
+                        <b className="record-key">{t.key}</b>
+                        <span className="record-time">
+                          {formatDuration(t.duration)}
+                        </span>
                       </>
                     )}
-                  </span>
-                  {t.error ? (
-                    <small className="bad-record">Error d’anàlisi</small>
-                  ) : (
-                    <>
-                      <span className="record-bpm">
-                        {Math.round(t.bpm)} <small>BPM</small>
-                      </span>
-                      <b className="record-key">{t.key}</b>
-                      <span className="record-time">
-                        {formatDuration(t.duration)}
-                      </span>
-                    </>
-                  )}
-                  <div className="record-actions">
-                    <button
-                      aria-label={
-                        inQueue
-                          ? current
-                            ? "Pista actual"
-                            : "A la cua"
-                          : "Afegeix " + t.title
-                      }
-                      title={
-                        inQueue
-                          ? current
-                            ? "Pista actual"
-                            : "A la cua"
-                          : "Afegeix a la cua"
-                      }
-                      disabled={locked || inQueue || !!t.error}
-                      onClick={() => add([t])}
-                    >
-                      {inQueue ? <Check size={18} /> : <Plus size={18} />}
-                    </button>
-                    <button
-                      aria-label={"Edita " + t.title}
-                      title="Edita"
-                      onClick={() => setPanel({ type: "edit", items: [t] })}
-                    >
-                      <Pencil size={16} />
-                    </button>
-                    <button
-                      className="remove"
-                      aria-label={"Elimina " + t.title}
-                      title="Elimina de la biblioteca"
-                      disabled={locked}
-                      onClick={() => setPanel({ type: "delete", items: [t] })}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                    <button
-                      aria-label={"Opcions de " + t.title}
-                      onClick={() => setPanel({ type: "options", items: [t] })}
-                    >
-                      <Ellipsis size={21} />
-                    </button>
+                    <div className="record-actions">
+                      <button
+                        aria-label={
+                          inQueue
+                            ? current
+                              ? "Pista actual"
+                              : "Treu de la cua " + t.title
+                            : "Afegeix " + t.title
+                        }
+                        title={
+                          inQueue
+                            ? current
+                              ? "Pista actual"
+                              : "Treu de la cua"
+                            : "Afegeix a la cua"
+                        }
+                        disabled={locked || current || !!t.error}
+                        onClick={() => (inQueue ? takeOut(t) : add([t]))}
+                      >
+                        {current ? (
+                          <Check size={18} />
+                        ) : inQueue ? (
+                          <X size={17} />
+                        ) : (
+                          <Plus size={18} />
+                        )}
+                      </button>
+                      <button
+                        aria-label={"Edita " + t.title}
+                        title="Edita"
+                        onClick={() => setPanel({ type: "edit", items: [t] })}
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        className="remove"
+                        aria-label={"Elimina " + t.title}
+                        title="Elimina de la biblioteca"
+                        disabled={locked}
+                        onClick={() => setPanel({ type: "delete", items: [t] })}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                      <button
+                        aria-label={"Opcions de " + t.title}
+                        onClick={() =>
+                          setPanel({ type: "options", items: [t] })
+                        }
+                      >
+                        <Ellipsis size={21} />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </Swipe>
               );
             })}
           </div>

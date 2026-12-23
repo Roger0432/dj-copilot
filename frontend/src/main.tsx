@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AudioLines,
@@ -12,25 +12,25 @@ import {
   Disc3,
   Radio,
   ArrowRightLeft,
-  ListMusic,
   Sparkles,
   Plus,
-  X,
-  ChevronUp,
   Volume2,
   VolumeX,
   SlidersHorizontal,
   LogOut,
   Music2,
 } from "lucide-react";
-import { Mixer, smartOrder, type Track, type Style } from "./audio";
+import { Mixer, type Track } from "./audio";
 import { Cover } from "./Cover";
 import { Login } from "./Cloud";
 import { LibraryPage } from "./LibraryPage";
+import { planTransition, type Choice } from "./transition";
+import { QueuePanel } from "./QueuePanel";
 import type { Change } from "./catalog";
 import "@fontsource-variable/manrope";
 import "./style.css";
 import "./library.css";
+import "./queue.css";
 
 const styles = [
   ["smooth", "Mescla suau", Waves],
@@ -117,10 +117,13 @@ function App() {
   const [history, setHistory] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false),
     [busy, setBusy] = useState(false);
-  const [time, setTime] = useState(0),
-    [style, setStyle] = useState<Style>("smooth");
-  const [bars, setBars] = useState(8),
-    [volume, setVolume] = useState(0.78);
+  const [time, setTime] = useState(0);
+  const [volume, setVolume] = useState(0.78);
+  const [automatic, setAutomatic] = useState(true);
+  const [choice, setChoice] = useState<Partial<Choice>>();
+  const [generation, setGeneration] = useState(0);
+  const [scheduled, setScheduled] = useState<number>();
+  const [autoError, setAutoError] = useState("");
   const [mixing, setMixing] = useState(false),
     [library, setLibrary] = useState(location.pathname === "/biblioteca");
   const [notice, setNotice] = useState(""),
@@ -131,12 +134,51 @@ function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const current = tracks.find((t) => t.id === order[0]);
-  const queue = order
-    .slice(1)
-    .map((id) => tracks.find((t) => t.id === id)!)
-    .filter(Boolean);
-  const next = queue[0],
+  const next = tracks.find((t) => t.id === order[1]),
     locked = mixing || busy;
+  const plan = useMemo(
+    () => (current && next ? planTransition(current, next, choice) : undefined),
+    [current, next, choice],
+  );
+  const style = plan?.style ?? "smooth",
+    bars = plan?.bars ?? 8;
+  useEffect(() => {
+    setChoice(undefined);
+  }, [current?.id, next?.id]);
+  useEffect(() => {
+    const m = mixer.current;
+    const active = m?.active;
+    setScheduled(undefined);
+    setAutoError("");
+    if (
+      !m ||
+      !active ||
+      active.track.id !== current?.id ||
+      !next ||
+      !plan ||
+      !automatic ||
+      mixing
+    )
+      return;
+    let cancelled = false;
+    m.load(next)
+      .then((buffer) => {
+        if (cancelled || m.active !== active || m.incoming) return;
+        const bar = m.mix(next, buffer, plan, true);
+        if (bar !== undefined) setScheduled(bar);
+      })
+      .catch(() => {
+        if (!cancelled)
+          setAutoError(
+            "No s’ha pogut preparar la mescla. Comprova la connexió o tria una altra pista.",
+          );
+      });
+    return () => {
+      cancelled = true;
+      m.cancelPending();
+    };
+  }, [generation, current?.id, next?.id, style, bars, automatic, mixing]);
+
   useEffect(() => {
     let remote = false,
       disposed = false,
@@ -284,6 +326,7 @@ function App() {
       else await m.ctx.suspend();
       const buffer = await m.load(t);
       m.play(t, buffer, offset);
+      setGeneration((n) => n + 1);
       change?.();
       setPlaying(autoplay);
       setTime(offset);
@@ -307,6 +350,7 @@ function App() {
   }
   if (mixer.current) {
     const m = mixer.current;
+    m.onStart = () => setMixing(true);
     m.onFinish = () => {
       if (next) skip();
       else {
@@ -330,14 +374,17 @@ function App() {
     });
   }
   function mix() {
-    if (!next || !current) return;
+    if (!next || !current || !plan) return;
     void run(async (m) => {
       await m.ctx.resume();
       const [a, b] = await Promise.all([m.load(current), m.load(next)]);
       if (!m.active) m.play(current, a, time);
       setPlaying(true);
-      m.mix(next, b, style, bars);
-      setMixing(true);
+      if (
+        m.active?.track.id === current.id &&
+        m.mix(next, b, plan) !== undefined
+      )
+        setMixing(true);
     });
   }
   function adjust(v: number) {
@@ -414,6 +461,9 @@ function App() {
           notify={setNotice}
           onChange={changeCatalog}
           refresh={() => setRefreshKey((n) => n + 1)}
+          remove={(id) =>
+            setOrder((prev) => prev.filter((item) => item !== id))
+          }
           enqueue={(ids) => setOrder((prev) => [...new Set([...prev, ...ids])])}
           play={(t) =>
             start(t, 0, true, () => {
@@ -496,13 +546,55 @@ function App() {
           </section>
           <div className="columns">
             <section className="transition">
-              <h2>
-                <ArrowRightLeft />
-                Transició
-              </h2>
-              {next && (
-                <p className="upnext">
-                  A continuació · <b>{next.title}</b>
+              <div className="row transition-head">
+                <h2>
+                  <ArrowRightLeft />
+                  Transició
+                </h2>
+                <button
+                  role="switch"
+                  aria-checked={automatic}
+                  aria-label="Mescla automàtica"
+                  className="auto-toggle"
+                  disabled={locked}
+                  onClick={() => setAutomatic(!automatic)}
+                >
+                  <i />
+                  {automatic ? "Automàtica" : "Manual"}
+                </button>
+              </div>
+              {next && plan ? (
+                <div className="proposal">
+                  <p>
+                    <Sparkles size={16} /> <b>{next.title}</b>
+                    {choice && (
+                      <button
+                        disabled={locked}
+                        onClick={() => setChoice(undefined)}
+                      >
+                        Restableix
+                      </button>
+                    )}
+                  </p>
+                  <small>
+                    {mixing
+                      ? "Transició en curs"
+                      : !automatic
+                        ? "Prem el botó per mesclar al següent compàs."
+                        : autoError ||
+                          (scheduled === undefined && playing
+                            ? "Preparant la mescla…"
+                            : "Mescla a " +
+                              fmt(Math.round(scheduled ?? plan.bar)) +
+                              " · " +
+                              (choice
+                                ? "Ajust personalitzat per a aquesta pista."
+                                : plan.reason))}
+                  </small>
+                </div>
+              ) : (
+                <p className="no-plan">
+                  Afegeix una pista per preparar la transició.
                 </p>
               )}
               <h3>Estil</h3>
@@ -510,9 +602,9 @@ function App() {
                 {styles.map(([key, label, Icon]) => (
                   <button
                     key={key}
-                    disabled={locked}
+                    disabled={locked || !next}
                     aria-pressed={style === key}
-                    onClick={() => setStyle(key)}
+                    onClick={() => setChoice({ ...choice, style: key })}
                   >
                     <Icon />
                     {label}
@@ -524,9 +616,9 @@ function App() {
                 {["Curta", "Mitjana", "Llarga"].map((l, i) => (
                   <button
                     key={i}
-                    disabled={locked}
+                    disabled={locked || !next}
                     aria-pressed={bars === 4 * 2 ** i}
-                    onClick={() => setBars(4 * 2 ** i)}
+                    onClick={() => setChoice({ ...choice, bars: 4 * 2 ** i })}
                   >
                     {l}
                     <small>{4 * 2 ** i} compassos</small>
@@ -544,61 +636,13 @@ function App() {
                       : "Afegeix una pista a la cua"}
               </button>
             </section>
-            <section className="queue">
-              <div className="row">
-                <h2>
-                  <ListMusic />
-                  Cua <span>{queue.length}</span>
-                </h2>
-                <button
-                  className="sort"
-                  disabled={locked || queue.length < 2}
-                  aria-label="Ordenar cua intel·ligentment"
-                  onClick={() => {
-                    setOrder([
-                      current.id,
-                      ...smartOrder(current, queue).map((t) => t.id),
-                    ]);
-                    setNotice("Cua ordenada per ritme i tonalitat");
-                  }}
-                >
-                  <Sparkles size={16} />
-                  Ordre intel·ligent
-                </button>
-              </div>
-              {queue.map((t, i) => (
-                <div className="track" key={t.id}>
-                  {art(t)}
-                  <div className="name">
-                    <b>{t.title}</b>
-                    <small>{t.artist}</small>
-                  </div>
-                  {metadata(t)}
-                  <button
-                    aria-label={"Puja " + t.title}
-                    disabled={locked || !i}
-                    onClick={() => {
-                      const ids = [...order];
-                      [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
-                      setOrder(ids);
-                    }}
-                  >
-                    <ChevronUp size={18} />
-                  </button>
-                  <button
-                    aria-label={"Treu de la cua " + t.title}
-                    title="Treu de la cua"
-                    disabled={locked}
-                    onClick={() => setOrder(order.filter((id) => t.id !== id))}
-                  >
-                    <X size={17} />
-                  </button>
-                </div>
-              ))}
-              <button className="add" onClick={() => navigate(true)}>
-                <Plus size={18} /> Afegeix pistes
-              </button>
-            </section>
+            <QueuePanel
+              tracks={tracks}
+              order={order}
+              locked={locked}
+              setOrder={setOrder}
+              notify={setNotice}
+            />
           </div>
         </>
       ) : (

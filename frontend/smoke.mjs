@@ -22,7 +22,6 @@ try {
   await button("Reprodueix").click();
   await button("Pausa").click();
   await button("Reprodueix").click();
-  await page.getByRole("button", { name: /Curta/ }).click();
   for (const style of [
     "Mescla suau",
     "De festa",
@@ -30,6 +29,7 @@ try {
     "Frenada de vinil",
   ]) {
     const title = await page.locator("h1").innerText();
+    await page.getByRole("button", { name: /Curta/ }).click();
     await button(style).click();
     await button("Mescla al següent compàs").click();
     await page.getByText("EN TRANSICIÓ").waitFor();

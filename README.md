@@ -16,6 +16,14 @@ La biblioteca del núvol és independent de la carpeta local. La branca `main` d
 
 La contrasenya original està a `data/access.txt` de l’ordinador de configuració, fora de Git. Desa-la al teu gestor de contrasenyes. Utilitza una clau aleatòria llarga. Per canviar-la, actualitza `DJ_PASSWORD_HASH` amb el SHA-256 hexadecimal de la clau nova sense salt de línia i torna a desplegar producció. No publiquis aquest valor ni `BLOB_READ_WRITE_TOKEN`. Les previsualitzacions queden sense inici de sessió habilitat.
 
+## Cua i transicions
+
+Des del mesclador, prem **Cerca una cançó o artista** per buscar pistes per títol, artista o carpeta. Llisca una pista o una carpeta cap a la dreta per afegir-la a la cua. També pots prémer el signe més. A la Biblioteca pots fer el mateix amb una cançó o amb el nom de la carpeta oberta. Les pistes que ja hi són no es dupliquen. Per treure una pista de la cua, llisca cap a l’esquerra o prem la creu. La música que tens desada queda intacta.
+
+Amb **Automàtica** activada, només cal prémer reproduir i tenir una pista a la cua. La targeta indica el moment previst dins la pista actual i explica la tria. El motor calcula una proposta per a cada parella amb regles sobre els BPM, la tonalitat Camelot, l’energia, les seccions i els silencis. Pot triar una mescla suau, eco, frenada o una entrada directa al drop. Aquesta darrera opció salta l’inici de la pista entrant.
+
+Canvia l’estil o la durada per personalitzar només aquesta transició. **Restableix** recupera la proposta. **Mescla al següent compàs** avança la mescla sense esperar el punt previst. Desactiva l’interruptor per passar a **Manual**, on només es mescla quan ho demanes. Treure o reordenar la pista següent recalcula la proposta. Els controls queden bloquejats durant la mescla, excepte la pausa.
+
 ## Prova ràpida en local
 
 En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.
@@ -24,7 +32,7 @@ A [la biblioteca local](http://127.0.0.1:8086/biblioteca) només es poden modifi
 
 1. Prem ▶ i escolta la pista actual. Pots tocar la forma d’ona o els noms de les seccions per saltar-hi.
 2. Tria una pista des de **Biblioteca**. Puja-la amb la fletxa fins al primer lloc de la cua o prem **Ordre intel·ligent** per combinar proximitat de tempo i compatibilitat Camelot.
-3. Tria estil i durada. Prem **Mescla al següent compàs**. Si la música estava aturada, el botó també arrenca la reproducció.
+3. Deixa que el mesclador faci la transició o tria un estil i una durada. Per avançar-la, prem **Mescla al següent compàs**.
 4. Durant la mescla pots posar en pausa tots dos reproductors. La pista entrant recupera el tempo original durant un compàs. En el tall de festa i la frenada, la durada seleccionada determina quant temps es manté el tempo sincronitzat. El canvi audible és ràpid.
 
 Copia fitxers complets MP3, WAV o FLAC de 12 segons o més a `music/`. El nom recomanat és `Artista - Títol.flac`. El servidor comprova la carpeta cada cinc segons i la biblioteca es refresca cada vuit segons. La primera anàlisi pot trigar. Els errors queden registrats fins que es modifica el fitxer. La cua és temporal. En carregar la pàgina s’agafen fins a cinc pistes analitzades. Pots retirar les demos movent la carpeta `music/demo/` fora de `music/`.
@@ -63,11 +71,11 @@ Per provar-ho al mòbil dins d’una xarxa privada de confiança, inicia una alt
 
 ## Validació
 
-Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, executa `python -m unittest backend.test_demo` amb les dependències instal·lades. Dins de `frontend/`, executa `npx playwright install chromium` i `npm test`. La prova comprova la cua, la pausa i el canvi de títol en els quatre estils, i desa captures de mòbil i escriptori. No mesura la qualitat perceptiva del so.
+Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, executa `python -m unittest backend.test_demo` amb les dependències instal·lades. Dins de `frontend/`, executa `npx playwright install chromium` i `npm test`. La prova comprova la cua, la pausa i el canvi de títol en els quatre estils, i desa captures de mòbil i escriptori. La prova addicional de cua simula gestos tàctils i comprova amb tons sintètics que sonen les dues pistes previstes i que la pista retirada no hi intervé. No mesura la qualitat perceptiva del so.
 
 ## Límits de la primera versió
 
 - El detector estima un tempo constant, aproximadament entre 80 i 176 BPM, amb flux espectral i autocorrelació. Assumeix 4/4. Les seccions es calculen per canvis d’energia i la tonalitat per perfils cromàtics. No hi ha cap model d’IA entrenat.
-- La mescla es dispara manualment. En arribar al final sense demanar una mescla, la cua avança sense transició programada. Si queda poca pista, el motor escurça la mescla.
+- Cal carregar la pista entrant abans de la mescla. Si queda poc temps el motor escurça la transició. Si el canvi de velocitat superaria el 8 %, manté el tempo original i prioritza evitar una distorsió excessiva del to.
 - Canviar playbackRate també modifica el to. L’ordre harmònic usa la tonalitat original i no fa correcció tonal.
 - El comportament amb el mòbil bloquejat, Bluetooth i navegadors iOS requereix proves en dispositius físics.
