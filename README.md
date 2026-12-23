@@ -24,6 +24,25 @@ Amb **Automàtica** activada, només cal prémer reproduir i tenir una pista a l
 
 Canvia l’estil o la durada per personalitzar només aquesta transició. **Restableix** recupera la proposta. **Mescla al següent compàs** avança la mescla sense esperar el punt previst. Desactiva l’interruptor per passar a **Manual**, on només es mescla quan ho demanes. Treure o reordenar la pista següent recalcula la proposta. Els controls queden bloquejats durant la mescla, excepte la pausa.
 
+## Veu i modes de creativitat
+
+En pujar pistes des de l’ordinador, el navegador executa Discogs-EffNet i el classificador Voice/Instrumental de l’MTG amb ONNX Runtime Web. L’ordinador estima la presència de veu cada dos segons i envia les puntuacions a `POST /api/enrich`. El servidor continua calculant el tempo, la tonalitat i les seccions. Els pesos es distribueixen amb la [llicència dels models](frontend/public/models/LICENSE.txt) per a ús no comercial.
+
+Comprova el recompte de veu a la Biblioteca. Si s’interromp el procés, obre **Analitza les pendents** des de l’ordinador. Es descarregaran les pistes pendents i es desaran els resultats una a una. També pots executar el lot amb Python 3.12 des de l’arrel del projecte amb la contrasenya a `data/access.txt` i les dependències de `desktop/requirements.txt` instal·lades en un entorn separat.
+
+```powershell
+python desktop/analyze.py
+```
+
+El mòbil només necessita l’àudio i les metadades per mesclar. Compara diverses entrades i sortides i penalitza les coincidències de veu durant la mescla. Aquest càlcul es fa per al moment previst de la transició automàtica. Si avances la mescla, la veu pot coincidir en un altre punt.
+
+- **Precís** repeteix la mateixa proposta per a una parella de pistes amb les mateixes dades.
+- **Natural** és el mode inicial. Té en compte les últimes mescles i afavoreix les entrades fluides.
+- **Festa** afavoreix els canvis ràpids i l’entrada al drop.
+- **Creatiu** amplia la varietat d’efectes, durades i punts de mescla.
+
+El navegador conserva el mode al dispositiu. Cada pestanya recorda les sis últimes transicions completades durant la sessió. **Esborra** neteja aquesta memòria sense modificar les cançons. Els salts de pista no compten com a mescles.
+
 ## Prova ràpida en local
 
 En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.
@@ -75,7 +94,7 @@ Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, execu
 
 ## Límits de la primera versió
 
-- El detector estima un tempo constant, aproximadament entre 80 i 176 BPM, amb flux espectral i autocorrelació. Assumeix 4/4. Les seccions es calculen per canvis d’energia i la tonalitat per perfils cromàtics. No hi ha cap model d’IA entrenat.
+- El detector estima un tempo constant, aproximadament entre 80 i 176 BPM, amb flux espectral i autocorrelació. Assumeix 4/4. Les seccions es calculen per canvis d’energia i la tonalitat per perfils cromàtics. La detecció neuronal de veu és aproximada i no separa les veus de la base instrumental.
 - Cal carregar la pista entrant abans de la mescla. Si queda poc temps el motor escurça la transició. Si el canvi de velocitat superaria el 8 %, manté el tempo original i prioritza evitar una distorsió excessiva del to.
 - Canviar playbackRate també modifica el to. L’ordre harmònic usa la tonalitat original i no fa correcció tonal.
 - El comportament amb el mòbil bloquejat, Bluetooth i navegadors iOS requereix proves en dispositius físics.

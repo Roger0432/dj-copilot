@@ -106,6 +106,10 @@ const modal = page.locator("dialog[open]");
 page.setDefaultTimeout(7500);
 try {
   await page.goto(process.env.APP_URL || "http://127.0.0.1:8086");
+  for (const mode of ["Precís", "Festa", "Creatiu", "Natural"]) {
+    await button(mode).click();
+    assert.equal(await button(mode).getAttribute("aria-pressed"), "true");
+  }
   await button("Afegeix pistes").click();
   const query = modal.getByRole("searchbox");
   await query.fill("alex");
@@ -163,6 +167,19 @@ try {
   await button("Pausa Nit").waitFor({ timeout: 14500 });
   await button("Mesclador").click();
   assert.equal(await page.locator("h1").innerText(), "Nit");
+  const memory = () =>
+    page.evaluate(() => JSON.parse(sessionStorage.getItem("dj.mixes")));
+  assert.deepEqual(
+    (await memory()).map((p) => p.to),
+    ["test-2", "test-3"],
+  );
+  await button("Creatiu").click();
+  await page.reload();
+  await page.locator(".mix-memory").waitFor();
+  assert.equal(await button("Creatiu").getAttribute("aria-pressed"), "true");
+  await button("Esborra la memòria de sessió").click();
+  await page.locator(".mix-memory").waitFor({ state: "detached" });
+  assert.deepEqual(await memory(), []);
   assert.deepEqual(errors, []);
   console.log("Automatic transition and live rescheduling OK");
 } catch (e) {

@@ -275,11 +275,12 @@
   margin: 0;
 }
 .ai-count {
+  flex-wrap: wrap;
   color: #c4b1ff;
   font-size: 12px;
   font-weight: 700;
 }
-.library-page .ai-count {
+.catalog-title .ai-count {
   margin-top: 5px;
 }
 .modes {
@@ -333,9 +334,7 @@
   }
 }
 
-.ai-count {
-  flex-wrap: wrap;
-}
+
 .ai-count button {
   font-size: 12px;
   color: var(--lime);
