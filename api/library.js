@@ -61,6 +61,7 @@ export default async function library(req, res) {
       }
       return 200;
     } catch (e) {
+      console.warn("Library operation failed", action, e?.name);
       return e instanceof BlobPreconditionFailedError ? 409 : 502;
     }
   });
