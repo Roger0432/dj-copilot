@@ -1,0 +1,1 @@
+{"regions":["cdg1"],"functions":{"api/analyze.py":{"maxDuration":120,"includeFiles":"backend/analysis.py"}},"rewrites":[{"source":"/api/audio/:id","destination":"/api/audio?id=:id"}],"headers":[{"source":"/api/(.*)","headers":[{"key":"Cache-Control","value":"private, no-store"},{"key":"X-Content-Type-Options","value":"nosniff"}]}]}
