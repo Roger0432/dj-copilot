@@ -160,6 +160,20 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
           {e}
         </p>
       ))}
+      <button
+        disabled={running}
+        onClick={async () => {
+          try {
+            const response = await fetch("/api/session", { method: "DELETE" });
+            if (!response.ok) throw Error();
+            location.reload();
+          } catch {
+            setErrors(["No s’ha pogut tancar la sessió. Torna-ho a provar."]);
+          }
+        }}
+      >
+        Tanca la sessió
+      </button>
     </div>
   );
 }

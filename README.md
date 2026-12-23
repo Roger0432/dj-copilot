@@ -2,7 +2,15 @@
 
 Mesclador web privat en català per a l’acompanyant del cotxe. Els fitxers, l’anàlisi i la reproducció es mantenen al servidor propi i al navegador.
 
-## Prova ràpida
+## Biblioteca al núvol
+
+Obre [DJ Copilot](https://dj-copilot-two.vercel.app), introdueix la contrasenya i ves a **Biblioteca → Puja fitxers** o **Puja carpeta**. Mantén la pestanya oberta fins que acabi la importació. El navegador puja els fitxers d’àudio seleccionats un a un. Només s’admeten MP3, WAV i FLAC de 12 segons a 15 minuts, mono o estèreo, de fins a 100 MiB per fitxer. Comprova l’ús de Vercel Blob abans d’importar una col·lecció gran. Tornar a pujar una pista en crea una còpia.
+
+La biblioteca del núvol és independent de la carpeta local. La branca `main` del repositori privat es desplega automàticament a Vercel. Els fitxers i les metadades viuen a Vercel Blob privat a París. Cada pujada rep un identificador i un permís temporal limitat a un objecte. La funció Python `api/analyze.py` reutilitza el detector local. La reproducció obté un enllaç temporal de cinc minuts. La sessió dura set dies.
+
+La contrasenya original està a `data/access.txt` de l’ordinador de configuració, fora de Git. Desa-la al teu gestor de contrasenyes. Utilitza una clau aleatòria llarga. Per canviar-la, actualitza `DJ_PASSWORD_HASH` amb el SHA-256 hexadecimal de la clau nova sense salt de línia i torna a desplegar producció. No publiquis aquest valor ni `BLOB_READ_WRITE_TOKEN`. Les previsualitzacions queden sense inici de sessió habilitat.
+
+## Prova ràpida en local
 
 En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.
 

@@ -1,6 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sign } from "../lib/session.js";
 export default function session(req, res) {
+  if (req.method === "DELETE") {
+    res.setHeader(
+      "Set-Cookie",
+      "dj=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+    );
+    return res.status(204).end();
+  }
   if (
     req.method !== "POST" ||
     !req.headers["content-type"]?.startsWith("application/json")
