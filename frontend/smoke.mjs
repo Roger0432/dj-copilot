@@ -17,7 +17,7 @@ try {
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await button("Biblioteca").click();
   await button("Afegeix Daybreak").click();
-  await button("Tanca").click();
+  await button("Mesclador").click();
   await button("Ordenar cua intel·ligentment").click();
   await button("Reprodueix").click();
   await button("Pausa").click();

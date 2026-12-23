@@ -19,14 +19,18 @@ import {
   ChevronUp,
   Volume2,
   VolumeX,
-  Check,
+  SlidersHorizontal,
+  LogOut,
   Music2,
 } from "lucide-react";
 import { Mixer, smartOrder, type Track, type Style } from "./audio";
 import { Cover } from "./Cover";
-import { Login, Uploader } from "./Cloud";
+import { Login } from "./Cloud";
+import { LibraryPage } from "./LibraryPage";
+import type { Change } from "./catalog";
 import "@fontsource-variable/manrope";
 import "./style.css";
+import "./library.css";
 
 const styles = [
   ["smooth", "Mescla suau", Waves],
@@ -118,12 +122,14 @@ function App() {
   const [bars, setBars] = useState(8),
     [volume, setVolume] = useState(0.78);
   const [mixing, setMixing] = useState(false),
-    [library, setLibrary] = useState(false);
+    [library, setLibrary] = useState(location.pathname === "/biblioteca");
   const [notice, setNotice] = useState(""),
     [online, setOnline] = useState(false);
   const mixer = useRef<Mixer | null>(null),
     initialized = useRef(false);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const revision = useRef(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loading, setLoading] = useState(true);
   const current = tracks.find((t) => t.id === order[0]);
   const queue = order
     .slice(1)
@@ -132,12 +138,19 @@ function App() {
   const next = queue[0],
     locked = mixing || busy;
   useEffect(() => {
-    let remote = false;
+    let remote = false,
+      disposed = false,
+      fetching = false;
     async function refresh() {
-      if (remote) return;
+      if (remote || fetching) return;
+      const version = revision.current;
+      fetching = true;
       try {
         const res = await fetch("/api/tracks");
+        if (disposed) return;
         if (res.status === 401) {
+          mixer.current?.stop();
+          setPlaying(false);
           remote = true;
           setLogin(true);
           return;
@@ -146,6 +159,7 @@ function App() {
         remote = res.headers.get("X-DJ-Cloud") === "1";
         setCloud(remote);
         const all: Track[] = await res.json();
+        if (disposed || revision.current !== version) return;
         setOnline(true);
         setTracks((prev) =>
           JSON.stringify(prev) === JSON.stringify(all) ? prev : all,
@@ -159,15 +173,21 @@ function App() {
             prev.filter((id) => valid.some((t) => t.id === id)),
           );
       } catch {
-        setOnline(false);
+        if (!disposed) setOnline(false);
+      } finally {
+        fetching = false;
+        if (!disposed) setLoading(false);
       }
     }
     void refresh();
     const id = setInterval(refresh, 8000);
-    return () => clearInterval(id);
-  }, []);
+    return () => {
+      disposed = true;
+      clearInterval(id);
+    };
+  }, [refreshKey]);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || library) return;
     const id = setInterval(() => {
       const m = mixer.current;
       if (m?.active)
@@ -179,19 +199,70 @@ function App() {
         );
     }, 65);
     return () => clearInterval(id);
-  }, [playing]);
+  }, [playing, library]);
   useEffect(() => {
+    if (
+      mixer.current?.active &&
+      mixer.current.active.track.id !== current?.id
+    ) {
+      mixer.current.stop();
+      setPlaying(false);
+      setMixing(false);
+      setTime(0);
+    }
     if (current) mixer.current?.prepare(current, next);
   }, [current, next, playing]);
   useEffect(() => {
-    if (library) dialog.current?.showModal();
-    else dialog.current?.close();
+    document.title = library ? "Biblioteca · DJ Copilot" : "DJ Copilot";
+    const back = () => setLibrary(location.pathname === "/biblioteca");
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
   }, [library]);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(""), 3500);
     return () => clearTimeout(id);
   }, [notice]);
+  function navigate(show: boolean) {
+    window.history.pushState(null, "", show ? "/biblioteca" : "/");
+    setLibrary(show);
+    window.scrollTo(0, 0);
+  }
+  function changeCatalog(change: Change) {
+    revision.current++;
+    if (change.action === "add") {
+      const t = change.track;
+      initialized.current = true;
+      setTracks((prev) => [...prev.filter((x) => x.id !== t.id), t]);
+      setOrder((prev) =>
+        prev.length < 5 && !prev.includes(t.id) ? [...prev, t.id] : prev,
+      );
+      return;
+    }
+    if (change.action === "edit") {
+      const { id, title, artist, folder } = change;
+      setTracks((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, title, artist, folder } : t)),
+      );
+      return;
+    }
+    const ids = new Set(change.ids);
+    if (change.action === "move") {
+      setTracks((prev) =>
+        prev.map((t) => (ids.has(t.id) ? { ...t, folder: change.folder } : t)),
+      );
+      return;
+    }
+    setTracks((prev) => prev.filter((t) => !ids.has(t.id)));
+    setOrder((prev) => prev.filter((id) => !ids.has(id)));
+    setHistory((prev) => prev.filter((id) => !ids.has(id)));
+  }
+  useEffect(() => {
+    if (!order.length && tracks.length) {
+      const first = tracks.find((t) => !t.error);
+      if (first) setOrder([first.id]);
+    }
+  }, [order.length, tracks]);
   function connect() {
     const m = (mixer.current ??= new Mixer());
     m.master.gain.value = volume;
@@ -300,11 +371,61 @@ function App() {
           <i />
           {online ? "Servidor connectat" : "Sense connexió"}
         </div>
-        <button className="library" onClick={() => setLibrary(true)}>
-          <Library size={18} /> Biblioteca
+        <button className="library" onClick={() => navigate(!library)}>
+          {library ? (
+            <>
+              <SlidersHorizontal size={18} /> Mesclador
+            </>
+          ) : (
+            <>
+              <Library size={18} /> Biblioteca
+            </>
+          )}
         </button>
+        {cloud && library && (
+          <button
+            className="sign-out"
+            aria-label="Tanca la sessió"
+            title="Tanca la sessió"
+            onClick={async () => {
+              try {
+                const res = await fetch("/api/session", { method: "DELETE" });
+                if (!res.ok) throw Error();
+                location.reload();
+              } catch {
+                setNotice("No s’ha pogut tancar la sessió. Torna-ho a provar.");
+              }
+            }}
+          >
+            <LogOut size={18} />
+          </button>
+        )}
       </header>
-      {current ? (
+      {library ? (
+        <LibraryPage
+          tracks={tracks}
+          order={order}
+          cloud={cloud}
+          loading={loading}
+          online={online}
+          playing={playing}
+          locked={locked}
+          toggle={toggle}
+          notify={setNotice}
+          onChange={changeCatalog}
+          refresh={() => setRefreshKey((n) => n + 1)}
+          enqueue={(ids) => setOrder((prev) => [...new Set([...prev, ...ids])])}
+          play={(t) =>
+            start(t, 0, true, () => {
+              if (current) setHistory((prev) => [current.id, ...prev]);
+              setOrder((prev) => [
+                t.id,
+                ...prev.slice(1).filter((id) => id !== t.id),
+              ]);
+            })
+          }
+        />
+      ) : current ? (
         <>
           <section className="player">
             {art(current)}
@@ -465,7 +586,8 @@ function App() {
                     <ChevronUp size={18} />
                   </button>
                   <button
-                    aria-label={"Treu " + t.title}
+                    aria-label={"Treu de la cua " + t.title}
+                    title="Treu de la cua"
                     disabled={locked}
                     onClick={() => setOrder(order.filter((id) => t.id !== id))}
                   >
@@ -473,7 +595,7 @@ function App() {
                   </button>
                 </div>
               ))}
-              <button className="add" onClick={() => setLibrary(true)}>
+              <button className="add" onClick={() => navigate(true)}>
                 <Plus size={18} /> Afegeix pistes
               </button>
             </section>
@@ -482,11 +604,23 @@ function App() {
       ) : (
         <section className="empty">
           <Music2 />
-          {cloud ? (
+          {loading ? (
+            <h2>Carregant la biblioteca…</h2>
+          ) : !online ? (
+            <>
+              <h2>No s’ha pogut connectar amb el servidor</h2>
+              <button
+                className="cta"
+                onClick={() => setRefreshKey((n) => n + 1)}
+              >
+                Torna-ho a provar
+              </button>
+            </>
+          ) : cloud ? (
             <>
               <h2>La teva biblioteca és buida</h2>
               <p>Tria fitxers o una carpeta per començar a mesclar.</p>
-              <button className="cta" onClick={() => setLibrary(true)}>
+              <button className="cta" onClick={() => navigate(true)}>
                 <Plus /> Puja música
               </button>
             </>
@@ -502,53 +636,6 @@ function App() {
           )}
         </section>
       )}
-      <dialog ref={dialog} onClose={() => setLibrary(false)}>
-        <div className="row">
-          <h2>
-            <Library />
-            Biblioteca
-          </h2>
-          <button aria-label="Tanca" onClick={() => setLibrary(false)}>
-            <X />
-          </button>
-        </div>
-        {cloud ? (
-          <Uploader
-            added={(t) => {
-              setTracks((prev) => [...prev, t]);
-              setOrder((prev) => (prev.length < 5 ? [...prev, t.id] : prev));
-            }}
-          />
-        ) : (
-          <p>Les pistes noves de music/ apareixen aquí després de l’anàlisi.</p>
-        )}
-        {tracks.map((t) => (
-          <div key={t.id} className="track">
-            {art(t)}
-            <div className="name">
-              <b>{t.title}</b>
-              <small>
-                {t.artist}
-                {t.demo ? " · Demo" : ""}
-              </small>
-            </div>
-            {t.error ? (
-              <small>Error d’anàlisi</small>
-            ) : (
-              <>
-                {metadata(t)}
-                <button
-                  aria-label={"Afegeix " + t.title}
-                  disabled={order.includes(t.id) || locked}
-                  onClick={() => setOrder([...order, t.id])}
-                >
-                  {order.includes(t.id) ? <Check /> : <Plus />}
-                </button>
-              </>
-            )}
-          </div>
-        ))}
-      </dialog>
       {notice && <div role="status">{notice}</div>}
     </main>
   );

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { AudioLines, Upload, FolderOpen, LockKeyhole } from "lucide-react";
 import { put } from "@vercel/blob/client";
+import { folderName } from "./catalog";
 import type { Track } from "./audio";
 
 async function post(route: string, body: object) {
@@ -63,7 +64,17 @@ export function Login() {
   );
 }
 
-export function Uploader({ added }: { added: (track: Track) => void }) {
+export function Uploader({
+  added,
+  cloud,
+  destination,
+  onBusy,
+}: {
+  added: (track: Track) => void;
+  cloud: boolean;
+  destination: string | null;
+  onBusy: (busy: boolean) => void;
+}) {
   const files = useRef<HTMLInputElement>(null),
     folder = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState(""),
@@ -76,6 +87,7 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
     input.value = "";
     setErrors([]);
     setRunning(true);
+    onBusy(true);
     let done = 0;
     for (const [index, file] of songs.entries()) {
       const name = index + 1 + "/" + songs.length + " · " + file.name;
@@ -83,6 +95,28 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
         if (file.size > 100 * 1024 * 1024)
           throw Error("El fitxer supera els 100 MiB.");
         setProgress("Preparant " + name);
+        const target =
+          destination ??
+          folderName(file.webkitRelativePath.split("/").at(-2) ?? "");
+        if (!cloud) {
+          const res = await fetch("/api/local-upload", {
+            method: "POST",
+            headers: {
+              "X-Filename": encodeURIComponent(file.name),
+              "X-Folder": encodeURIComponent(target),
+              "Content-Type": "application/octet-stream",
+            },
+            body: file,
+          });
+          if (!res.ok)
+            throw Error(
+              (await res.json().catch(() => null))?.error ||
+                "No s’ha pogut importar el fitxer.",
+            );
+          added(await res.json());
+          done++;
+          continue;
+        }
         const { id, token, contentType } = await (
           await post("upload", {
             ext: file.name.split(".").pop()?.toLowerCase(),
@@ -97,7 +131,7 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
         });
         setProgress("Analitzant " + name);
         const track = await (
-          await post("analyze", { id, name: file.name })
+          await post("analyze", { id, name: file.name, folder: target })
         ).json();
         added(track);
         done++;
@@ -116,9 +150,17 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
         : "No s’han trobat fitxers compatibles.",
     );
     setRunning(false);
+    onBusy(false);
   }
   return (
     <div className="uploader">
+      <p>
+        {destination === null
+          ? "Si puges una carpeta, cada cançó conservarà el nom de la carpeta que la conté."
+          : destination
+            ? "Destinació · " + destination
+            : "Les pistes es desaran sense carpeta."}
+      </p>
       <input
         hidden
         ref={files}
@@ -160,20 +202,9 @@ export function Uploader({ added }: { added: (track: Track) => void }) {
           {e}
         </p>
       ))}
-      <button
-        disabled={running}
-        onClick={async () => {
-          try {
-            const response = await fetch("/api/session", { method: "DELETE" });
-            if (!response.ok) throw Error();
-            location.reload();
-          } catch {
-            setErrors(["No s’ha pogut tancar la sessió. Torna-ho a provar."]);
-          }
-        }}
-      >
-        Tanca la sessió
-      </button>
+      {running && (
+        <small>Mantén la pestanya oberta fins que acabi la importació.</small>
+      )}
     </div>
   );
 }

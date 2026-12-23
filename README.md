@@ -4,7 +4,13 @@ Mesclador web privat en català per a l’acompanyant del cotxe. Els fitxers, l�
 
 ## Biblioteca al núvol
 
-Obre [DJ Copilot](https://dj-copilot-two.vercel.app), introdueix la contrasenya i ves a **Biblioteca → Puja fitxers** o **Puja carpeta**. Mantén la pestanya oberta fins que acabi la importació. El navegador puja els fitxers d’àudio seleccionats un a un. Només s’admeten MP3, WAV i FLAC de 12 segons a 15 minuts, mono o estèreo, de fins a 100 MiB per fitxer. Comprova l’ús de Vercel Blob abans d’importar una col·lecció gran. Tornar a pujar una pista en crea una còpia.
+Obre la [Biblioteca](https://dj-copilot-two.vercel.app/biblioteca), introdueix la contrasenya i prem **Puja música**. Tria **Puja fitxers** o **Puja carpeta**. Mantén la pestanya oberta fins que acabi la importació. El navegador puja els fitxers d’àudio seleccionats un a un. Només s’admeten MP3, WAV i FLAC de 12 segons a 15 minuts, mono o estèreo, de fins a 100 MiB per fitxer. Comprova l’ús de Vercel Blob abans d’importar una col·lecció gran. Tornar a pujar una pista en crea una còpia.
+
+- **Per eliminar** al mòbil, toca els tres punts de la cançó i tria **Elimina de la biblioteca**. A l’ordinador prem la paperera. Revisa la selecció abans de confirmar. L’eliminació al núvol és definitiva i també treu la pista de la cua. La creu del mesclador només la treu de la cua.
+- **Per editar**, toca el títol, modifica el títol, l’artista o la carpeta i desa els canvis. Aquests noms són metadades de la biblioteca. Els fitxers originals de l’ordinador conserven el nom.
+- **Per organitzar**, marca les caselles de les pistes i prem **Mou**. Pots triar una carpeta, crear-ne una de nova o deixar-les sense carpeta. També pots crear una carpeta amb el botó de carpeta amb el signe més i reanomenar-la amb el llapis del costat del nom. Les carpetes virtuals són d’un sol nivell i desapareixen quan queden buides.
+- **Organitza per artista** (icona de centelleigs al mòbil) mostra com es repartiran les pistes sense carpeta. Prem **Organitza** per aplicar-ho. En pujar música pots triar una carpeta de destinació o conservar el nom de la carpeta que conté cada fitxer.
+- **Per mesclar**, toca el signe més per afegir una cançó a la cua o la portada per reproduir-la. Amb les caselles també pots afegir diverses pistes en l’ordre de la llista. Torna amb **Mesclador** sense interrompre la música.
 
 La biblioteca del núvol és independent de la carpeta local. La branca `main` del repositori privat es desplega automàticament a Vercel. Els fitxers i les metadades viuen a Vercel Blob privat a París. Cada pujada rep un identificador i un permís temporal limitat a un objecte. La funció Python `api/analyze.py` reutilitza el detector local. La reproducció obté un enllaç temporal de cinc minuts. La sessió dura set dies.
 
@@ -13,6 +19,8 @@ La contrasenya original està a `data/access.txt` de l’ordinador de configurac
 ## Prova ràpida en local
 
 En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.
+
+A [la biblioteca local](http://127.0.0.1:8086/biblioteca) només es poden modificar pistes des del mateix ordinador servidor. En eliminar una pista local, es mou a `data/trash/` juntament amb un `info.json` que indica la ubicació original. La biblioteca local i la del núvol són independents.
 
 1. Prem ▶ i escolta la pista actual. Pots tocar la forma d’ona o els noms de les seccions per saltar-hi.
 2. Tria una pista des de **Biblioteca**. Puja-la amb la fletxa fins al primer lloc de la cua o prem **Ordre intel·ligent** per combinar proximitat de tempo i compatibilitat Camelot.

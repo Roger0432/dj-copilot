@@ -1,5 +1,19 @@
-import { list, get } from "@vercel/blob";
+import { list } from "@vercel/blob";
 import { authorized } from "../lib/session.js";
+import { mapTracks, readTrack } from "../lib/tracks.js";
+
+// Warm functions can reuse metadata only if the current listing still reports
+// the same version. A fresh listing also detects new uploads and removals.
+const cache = new Map();
+async function loadTrack(file) {
+  const cached = cache.get(file.pathname);
+  if (file.etag && cached?.etag === file.etag) return cached.track;
+  const data = await readTrack(file.pathname);
+  if (!data) return null; // Deleted between list() and get().
+  if (cache.size >= 256) cache.delete(cache.keys().next().value);
+  cache.set(file.pathname, data);
+  return data.track;
+}
 
 export default async function tracks(req, res) {
   res.setHeader("X-DJ-Cloud", "1");
@@ -7,15 +21,9 @@ export default async function tracks(req, res) {
   const items = [];
   let cursor;
   do {
-    const page = await list({ prefix: "tracks/", cursor, limit: 12 });
-    const batch = await Promise.all(
-      page.blobs.map(async (file) => {
-        const data = await get(file.pathname, { access: "private" });
-        if (!data || data.statusCode !== 200) throw Error("Missing metadata");
-        return new Response(data.stream).json();
-      }),
-    );
-    items.push(...batch);
+    const page = await list({ prefix: "tracks/", cursor });
+    const batch = await mapTracks(page.blobs, loadTrack);
+    items.push(...batch.filter(Boolean));
     cursor = page.cursor;
   } while (cursor);
   res.json(items.sort((a, b) => a.title.localeCompare(b.title, "ca")));

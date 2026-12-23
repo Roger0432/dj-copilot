@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { memo, useId } from "react";
 
 const colors = [
   ["#211043", "#fe437a", "#ff9c52", "#ffe990", "#190d36"],
@@ -8,7 +8,7 @@ const colors = [
   ["#121145", "#304be0", "#73a3ff", "#e1eaff", "#110f31"],
   ["#123331", "#42a995", "#d0f773", "#fff9bd", "#0d2f30"],
 ];
-export function Cover({ index }: { index: number }) {
+export const Cover = memo(function Cover({ index }: { index: number }) {
   const id = useId().replaceAll(":", "");
   const [sky, haze, light, sun, ink] = colors[index % colors.length];
   const random = (x: number) => Math.sin(x * 77.39 + index) * 0.5 + 0.5;
@@ -101,4 +101,4 @@ export function Cover({ index }: { index: number }) {
       />
     </svg>
   );
-}
+});

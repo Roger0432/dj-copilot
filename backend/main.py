@@ -1,87 +1,38 @@
-from contextlib import asynccontextmanager, closing
-import hashlib
 import json
-import logging
-from pathlib import Path
-import re
 import sqlite3
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Event, Thread
+from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+import soundfile as sf
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from .analysis import analyze
 
-ROOT = Path(__file__).resolve().parents[1]
-MUSIC = ROOT / "music"
-DB = ROOT / "data/library.sqlite"
-FORMATS = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac"}
+from . import library
 
-
-def scan(db):
-    existing = {row[0] for row in db.execute("SELECT id FROM tracks")}
-    found = {}
-    for path in sorted(MUSIC.rglob("*")):
-        if (
-            path.suffix.lower() not in FORMATS
-            or not path.is_file()
-            or not path.resolve().is_relative_to(MUSIC)
-        ):
-            continue
-        stat = path.stat()
-        uid = hashlib.sha256(
-            f"{path}:{stat.st_size}:{stat.st_mtime_ns}".encode()
-        ).hexdigest()[:24]
-        found[uid] = path
-    with db:
-        db.executemany(
-            "DELETE FROM tracks WHERE id=?", [(i,) for i in existing - found.keys()]
-        )
-    for uid, path in found.items():
-        if uid in existing:
-            continue
-        try:
-            meta = analyze(path)
-        except Exception as exc:
-            logging.exception("Analysis failed for %s", path)
-            meta = {"error": str(exc)}
-        artist, sep, title = re.sub(r"^\d+ ", "", path.stem).partition(" - ")
-        meta.update(
-            id=uid,
-            artist=artist if sep else "Artista desconegut",
-            title=title or artist,
-            demo=path.parent == MUSIC / "demo",
-        )
-        with db:
-            db.execute(
-                "INSERT INTO tracks VALUES (?,?,?)", (uid, str(path), json.dumps(meta))
-            )
-
-
-def worker(stop):
-    with closing(sqlite3.connect(DB)) as db:
-        while not stop.is_set():
-            try:
-                scan(db)
-            except Exception:
-                logging.exception("Library scan failed")
-            stop.wait(5)
+MAX_UPLOAD = 100 * 1024 * 1024
 
 
 @asynccontextmanager
 async def lifespan(app):
-    MUSIC.mkdir(exist_ok=True)
-    DB.parent.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(DB)) as db:
+    library.MUSIC.mkdir(exist_ok=True)
+    library.DB.parent.mkdir(exist_ok=True)
+    with closing(sqlite3.connect(library.DB)) as db:
         db.execute(
             "CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY,path TEXT,meta TEXT)"
         )
     stop = Event()
-    thread = Thread(target=worker, args=(stop,), daemon=True)
+    thread = Thread(target=library.worker, args=(stop,), daemon=True)
     thread.start()
-    yield
-    stop.set()
-    thread.join(timeout=2)
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=2)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -89,7 +40,7 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/api/tracks")
 def tracks():
-    with closing(sqlite3.connect(DB)) as db:
+    with closing(sqlite3.connect(library.DB)) as db:
         return [
             json.loads(row[0])
             for row in db.execute("SELECT meta FROM tracks ORDER BY path")
@@ -98,17 +49,86 @@ def tracks():
 
 @app.api_route("/api/audio/{uid}", methods=["GET", "HEAD"])
 def audio(uid: str):
-    with closing(sqlite3.connect(DB)) as db:
+    with closing(sqlite3.connect(library.DB)) as db:
         row = db.execute("SELECT path FROM tracks WHERE id=?", (uid,)).fetchone()
-    if (
-        not row
-        or not (path := Path(row[0])).is_file()
-        or not path.resolve().is_relative_to(MUSIC)
-    ):
+    if not row or not library.is_audio(path := Path(row[0])):
         raise HTTPException(404)
-    return FileResponse(path, media_type=FORMATS[path.suffix.lower()])
+    return FileResponse(path, media_type=library.FORMATS[path.suffix.lower()])
 
 
-dist = ROOT / "frontend/dist"
+def can_write(request: Request) -> bool:
+    # Even on LAN deployments, only the local browser can change disk contents.
+    return bool(
+        request.client
+        and request.client.host in {"127.0.0.1", "::1"}
+        and request.url.hostname in {"localhost", "127.0.0.1", "::1"}
+        and request.headers.get("origin")
+        == f"{request.url.scheme}://{request.headers['host']}"
+    )
+
+
+def error(status: int, message: str, **extra):
+    return JSONResponse({"ok": False, "error": message, **extra}, status_code=status)
+
+
+@app.post("/api/library")
+async def update_library(request: Request):
+    if not can_write(request):
+        return error(403, "Obre l’aplicació a localhost per modificar la biblioteca.")
+    if (
+        request.headers.get("content-type", "").split(";")[0].lower()
+        != "application/json"
+    ):
+        return error(415, "Cal enviar JSON.")
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return error(400, "Petició no vàlida.")
+        failed = await run_in_threadpool(library.modify, data)
+    except ValueError:
+        return error(400, "Revisa la selecció i les dades de la pista.")
+    if failed:
+        return error(409, "No s’han pogut modificar totes les pistes.", failed=failed)
+    return {"ok": True}
+
+
+@app.post("/api/local-upload")
+async def local_upload(request: Request):
+    if not can_write(request):
+        return error(403, "Obre l’aplicació a localhost per pujar música.")
+    name = unquote(request.headers.get("x-filename", ""))
+    if Path(name).suffix.lower() not in library.FORMATS:
+        return error(400, "Tria un fitxer MP3, WAV o FLAC.")
+    try:
+        library.field(name)
+        folder = library.field(
+            unquote(request.headers.get("x-folder", "")), folder=True
+        )
+    except ValueError as exc:
+        return error(400, str(exc))
+
+    # Keep incomplete uploads invisible to the watcher until analysis succeeds.
+    try:
+        with NamedTemporaryFile(
+            dir=library.MUSIC, suffix=".part", delete_on_close=False
+        ) as temp:
+            async for chunk in request.stream():
+                if temp.tell() + len(chunk) > MAX_UPLOAD:
+                    return error(413, "El fitxer supera els 100 MiB.")
+                await run_in_threadpool(temp.write, chunk)
+            temp.close()
+            return await run_in_threadpool(
+                library.import_audio, Path(temp.name), name, folder
+            )
+    except (ValueError, sf.SoundFileError):
+        return error(422, "Cal àudio mono o estèreo de 12 segons a 15 minuts.")
+
+
+dist = library.ROOT / "frontend/dist"
 if dist.exists():
+
+    @app.get("/biblioteca")
+    def library_page():
+        return FileResponse(dist / "index.html")
+
     app.mount("/", StaticFiles(directory=dist, html=True))

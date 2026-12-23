@@ -2,6 +2,7 @@ export type Track = {
   id: string;
   artist: string;
   title: string;
+  folder?: string;
   key: string;
   bpm: number;
   duration: number;
@@ -105,6 +106,15 @@ export class Mixer {
   end = 0;
   onFinish = () => {};
   onChange = () => {};
+  stop() {
+    for (const deck of [this.active, this.incoming]) {
+      if (!deck) continue;
+      deck.source.onended = null;
+      deck.source.stop();
+    }
+    this.incoming = this.active = undefined;
+    this.cache.clear();
+  }
   constructor() {
     this.master.gain.value = 0.78;
     this.master.connect(this.ctx.destination);

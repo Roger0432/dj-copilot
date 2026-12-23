@@ -17,6 +17,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 class Upload(BaseModel):
     id: str = Field(pattern=r"^[a-f0-9-]{36}\.(mp3|wav|flac)$")
     name: str = Field(min_length=1, max_length=512)
+    folder: str = Field(default="", max_length=80, pattern=r"^[^/\\\x00-\x1f\x7f]*$")
 
 
 @app.post("/api/analyze")
@@ -45,7 +46,7 @@ def analyze_upload(upload: Upload, request: Request):
         raise HTTPException(422, "Cal àudio mono o estèreo de 12 segons a 15 minuts")
     name = upload.name.rsplit(".", 1)[0]
     artist, sep, title = name.partition(" - ")
-    meta.update(id=upload.id, artist=artist if sep else "Artista desconegut",
+    meta.update(id=upload.id, folder=upload.folder.strip(), artist=artist if sep else "Artista desconegut",
                 title=title or artist, demo=False)
     blob.put_blob("tracks/" + upload.id + ".json", json.dumps(meta).encode(),
                   access="private", content_type="application/json")
