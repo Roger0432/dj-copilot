@@ -149,6 +149,11 @@ def modify(data: dict) -> list[str]:
     if action == "edit":
         updates["title"] = field(data.get("title"))
         updates["artist"] = field(data.get("artist"))
+        if "genre" in data:
+            genre = data["genre"]
+            if not isinstance(genre, str) or len(genre) > 80:
+                raise ValueError("Estil no vàlid.")
+            updates["genre"] = field(genre) if genre.strip() else ""
 
     failed = []
     with _writes, closing(sqlite3.connect(DB)) as db:

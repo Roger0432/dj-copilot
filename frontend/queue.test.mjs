@@ -9,8 +9,8 @@ const tracks = ["Riu", "Mar", "Llac", "Nit", "Sol", "Cel", "Prat", "Vall"].map(
     id: "test-" + i,
     folder: i > 5 ? "Ruta" : "",
     duration: 16,
-    bpm: 120,
-    key: i === 1 ? "2A" : "8B",
+    bpm: i === 2 ? 125 : 120,
+    key: i === 1 ? "2A" : i > 2 ? "4A" : "8B",
     beats: Array.from({ length: 32 }, (_, n) => n / 2),
     bars: [0, 2, 4, 6, 8, 10, 12, 14],
     sections: { intro: 0, verse: 4, drop: 8, outro: 12 },
@@ -136,6 +136,16 @@ const modal = page.locator("dialog[open]");
 page.setDefaultTimeout(7500);
 try {
   await page.goto(process.env.APP_URL || "http://127.0.0.1:8086");
+  assert.equal(await page.locator(".queued em").count(), 3);
+  assert.equal(await queued.first().locator(".name b").innerText(), "Llac");
+  await button("Afegeix Mar").click();
+  assert.equal(await queued.first().locator(".name b").innerText(), "Mar");
+  for (const name of ["Llac", "Nit", "Sol"])
+    await button("Afegeix " + name).click();
+  await button("Posa a continuació Nit").click();
+  assert.equal(await queued.first().locator(".name b").innerText(), "Nit");
+  await button("Posa a continuació Llac").click();
+  await button("Posa a continuació Mar").click();
   await page.getByRole("searchbox").fill("alex");
   await page.getByRole("searchbox").press("Enter");
   await button("Treu de la cua Cel").click();
@@ -165,8 +175,16 @@ try {
   await button("Reprodueix").click();
   await page.getByText(/^Mescla a /).waitFor();
   await button("Treu de la cua Mar").click();
-  await page.getByText(/Entrada o sortida curta/).waitFor();
+  await page.getByText(/^Mescla a /).waitFor();
   assert.equal(await choice.innerText(), "DJ automàtic");
+  await page
+    .getByRole("slider", { name: "Eco", exact: true })
+    .press("ArrowRight");
+  await button("Reinicia").click();
+  assert.equal(
+    await page.getByRole("slider", { name: "Eco", exact: true }).inputValue(),
+    "0",
+  );
   await button("Amb eco").click();
   await button("DJ automàtic").click();
   const auto = page.getByRole("switch", { name: "Mescla automàtica" });
@@ -216,11 +234,9 @@ try {
   await button("Esborra la memòria de sessió").click();
   await page.locator(".mix-memory").waitFor({ state: "detached" });
   assert.deepEqual(await memory(), []);
-  for (const name of ["Mar", "Llac", "Nit", "Sol"])
-    await button("Treu de la cua " + name).click();
-  await page.getByText(/Cua buida · Propostes/).waitFor();
-  await button("+ Totes").click();
+  await button("Treu de la cua Llac").click();
   assert.equal(await queued.count(), 3);
+  assert.equal(await queued.filter({ hasText: "Llac" }).count(), 0);
   assert.deepEqual(errors, []);
   console.log("Automatic transition and live rescheduling OK");
 } catch (e) {

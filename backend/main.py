@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event, Thread
-from urllib.parse import unquote
+from urllib.parse import unquote, urlencode
+from urllib.request import urlopen
 
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request
@@ -36,6 +37,21 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/api/artist")
+def portrait(name: str):
+    if not 1 <= len(name.strip()) <= 160:
+        raise HTTPException(400)
+    query = urlencode({"q": name, "limit": 5})
+    try:
+        with urlopen("https://api.deezer.com/search/artist?" + query, timeout=5) as response:
+            for artist in json.load(response).get("data", []):
+                if artist["name"].casefold() == name.strip().casefold():
+                    return {"url": artist.get("picture_medium", "")}
+    except (OSError, ValueError, KeyError):
+        pass
+    return {"url": ""}
 
 
 @app.get("/api/tracks")

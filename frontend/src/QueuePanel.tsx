@@ -1,14 +1,9 @@
-import {
-  memo,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ListMusic,
+  Play,
+  ListStart,
+  Check,
   Sparkles,
   ChevronUp,
   X,
@@ -25,19 +20,25 @@ import { Swipe } from "./Swipe";
 
 type Props = {
   tracks: Track[];
-  history: string[];
+  manual: number;
+  play: (t: Track) => void;
+  removeQueued: (id: string) => void;
+  enqueue: (ids: string[], first?: boolean) => void;
   order: string[];
   locked: boolean;
-  setOrder: Dispatch<SetStateAction<string[]>>;
+  reorder: (ids: string[]) => void;
   notify: (msg: string) => void;
 };
 
 export const QueuePanel = memo(function QueuePanel({
   tracks,
-  history,
+  manual,
+  play,
+  removeQueued,
+  enqueue,
   order,
   locked,
-  setOrder,
+  reorder,
   notify,
 }: Props) {
   const [picker, setPicker] = useState(false);
@@ -47,28 +48,131 @@ export const QueuePanel = memo(function QueuePanel({
     .filter((t): t is Track => !!t);
   const current = tracks.find((t) => t.id === order[0])!;
   const [query, setQuery] = useState("");
-  const suggestions = useMemo(() => {
-    const excluded = new Set(order);
-    const available = tracks.filter((t) => !t.error && !excluded.has(t.id));
-    if (query.trim())
-      return available.filter((t) => matches(t, query)).slice(0, 6);
-    const fresh = available.filter((t) => !history.slice(0, 5).includes(t.id));
-    return smartOrder(
-      queue.at(-1) ?? current,
-      fresh.length ? fresh : available,
-      3,
-    );
-  }, [tracks, order, history, query]);
-  function append(items: Track[]) {
-    setOrder((prev) => [...new Set([...prev, ...items.map((t) => t.id)])]);
+  const search = useRef<HTMLInputElement>(null);
+  const [limit, more] = useState(40);
+  useEffect(() => {
+    function focus(e: KeyboardEvent) {
+      if (e.key === "/" && !picker && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        search.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", focus);
+    return () => window.removeEventListener("keydown", focus);
+  }, [picker]);
+  const catalog = useMemo(
+    () =>
+      tracks.filter((t) => !t.error).sort((a, b) => compare(a.title, b.title)),
+    [tracks],
+  );
+  const results = useMemo(
+    () => (query ? catalog.filter((t) => matches(t, query)) : catalog),
+    [catalog, query],
+  );
+  const fixed = new Set(order.slice(0, manual));
+  function pick(t: Track, first = false) {
+    enqueue([t.id], first);
   }
   function remove(t: Track) {
-    setOrder((prev) => prev.filter((id) => id !== t.id));
+    removeQueued(t.id);
     if (!picker) notify("S’ha tret de la cua · " + t.title);
   }
   return (
-    <section className="queue">
-      <div className="row">
+    <section id="songs" className="queue">
+      <div className="find-song">
+        <Search size={18} />
+        <input
+          ref={search}
+          type="search"
+          aria-label="Cerca ràpida"
+          placeholder="Cerca música"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            more(40);
+          }}
+          onKeyDown={(e) => {
+            const hit = results.find((t) => !fixed.has(t.id));
+            if (e.key === "Enter" && hit) pick(hit, e.shiftKey);
+            if (e.key === "Escape") setQuery("");
+          }}
+        />
+        <button aria-label="Afegeix pistes" onClick={() => setPicker(true)}>
+          <Folder size={17} /> Carpetes
+        </button>
+      </div>
+      <div
+        className="crate"
+        key={query}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (
+            el.scrollTop + el.clientHeight >= el.scrollHeight - 100 &&
+            limit < results.length
+          )
+            more((n) => n + 40);
+        }}
+      >
+        {results.slice(0, limit).map((t) => {
+          const index = order.indexOf(t.id);
+          const chosen = fixed.has(t.id);
+          return (
+            <div key={t.id} className="pick-row">
+              <button
+                disabled={locked || index === 0}
+                className="launch"
+                aria-label={"Reprodueix ara " + t.title}
+                onClick={() => play(t)}
+              >
+                <Cover track={t} />
+                <Play size={14} fill="currentColor" />
+              </button>
+              <button
+                className="pick-name"
+                disabled={index === 0 || chosen}
+                aria-label={"Afegeix " + t.title}
+                onClick={() => pick(t)}
+              >
+                <span className="name">
+                  <b>{t.title}</b>
+                  <small>
+                    {t.artist} · {Math.round(t.bpm)} BPM
+                  </small>
+                </span>
+                {chosen ? (
+                  <span className="rank">
+                    {index === 0 ? (
+                      "Ara"
+                    ) : (
+                      <>
+                        <Check size={14} />
+                        {index}
+                      </>
+                    )}
+                  </span>
+                ) : (
+                  <Plus size={19} />
+                )}
+              </button>
+              <button
+                title="Posa-la a continuació"
+                aria-label={"Posa a continuació " + t.title}
+                disabled={index === 0 || (index === 1 && chosen)}
+                onClick={() => pick(t, true)}
+              >
+                <ListStart size={19} />
+              </button>
+            </div>
+          );
+        })}
+        {!results.length && <p>No hi ha coincidències</p>}
+      </div>
+      <small className="hint">
+        Toca el títol per afegir-lo o <ListStart size={15} /> per posar-lo
+        primer.
+      </small>
+
+      <div id="up-next" className="row">
         <h2>
           <ListMusic />
           Cua <span>{queue.length}</span>
@@ -78,7 +182,7 @@ export const QueuePanel = memo(function QueuePanel({
           disabled={locked || queue.length < 2}
           aria-label="Ordenar cua intel·ligentment"
           onClick={() => {
-            setOrder([
+            reorder([
               current.id,
               ...smartOrder(current, queue).map((t) => t.id),
             ]);
@@ -88,58 +192,6 @@ export const QueuePanel = memo(function QueuePanel({
           <Sparkles size={16} /> Ordre intel·ligent
         </button>
       </div>
-      <div className="find-song">
-        <Search size={17} />
-        <input
-          type="search"
-          aria-label="Cerca ràpida"
-          placeholder="Cançó o artista"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && suggestions[0]) append([suggestions[0]]);
-            if (e.key === "Escape") setQuery("");
-          }}
-        />
-        <button aria-label="Afegeix pistes" onClick={() => setPicker(true)}>
-          <Folder size={17} /> Carpetes
-        </button>
-      </div>
-      {(!!suggestions.length || query) && (
-        <div className="quick">
-          {!query && (
-            <div className="row">
-              <strong>
-                <Sparkles size={14} />{" "}
-                {queue.length
-                  ? "Per continuar"
-                  : "Cua buida · Propostes del DJ"}
-              </strong>
-              {suggestions.length > 1 && (
-                <button onClick={() => append(suggestions)}>+ Totes</button>
-              )}
-            </div>
-          )}
-          {suggestions.map((t) => (
-            <button
-              key={t.id}
-              className="suggest"
-              aria-label={"Afegeix " + t.title}
-              onClick={() => append([t])}
-            >
-              <Cover track={t} />
-              <span className="name">
-                <b>{t.title}</b>
-                <small>{t.artist}</small>
-              </span>
-              <Plus size={18} />
-            </button>
-          ))}
-          {!suggestions.length && (
-            <small>Cap coincidència fora de la cua</small>
-          )}
-        </div>
-      )}
       <div className="queued">
         {queue.map((t, i) => (
           <Swipe key={t.id} remove={locked ? undefined : () => remove(t)}>
@@ -147,7 +199,9 @@ export const QueuePanel = memo(function QueuePanel({
               <Cover track={t} />
               <div className="name">
                 <b>{t.title}</b>
-                <small>{t.artist}</small>
+                <small>
+                  {t.artist} {i + 1 >= manual && <em>DJ</em>}
+                </small>
               </div>
               <span className="meta">
                 <b>{Math.round(t.bpm)} BPM</b>
@@ -159,7 +213,7 @@ export const QueuePanel = memo(function QueuePanel({
                 onClick={() => {
                   const ids = [...order];
                   [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
-                  setOrder(ids);
+                  reorder(ids);
                 }}
               >
                 <ChevronUp size={18} />
@@ -177,18 +231,16 @@ export const QueuePanel = memo(function QueuePanel({
         ))}
       </div>
       <small className="queue-help">
-        {!queue.length
-          ? "Toca una proposta o cerca una cançó per continuar."
-          : "Llisca cap a l’esquerra per treure una pista de la cua."}
+        <Sparkles size={14} /> El DJ completa la cua al ritme de l’última pista.
       </small>
       {picker && (
         <Picker
           tracks={tracks}
-          order={order}
+          order={order.slice(0, manual)}
           locked={locked}
           remove={remove}
           close={() => setPicker(false)}
-          add={(ids) => setOrder((prev) => [...new Set([...prev, ...ids])])}
+          add={enqueue}
         />
       )}
     </section>

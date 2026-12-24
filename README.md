@@ -9,7 +9,7 @@ Obre la [Biblioteca](https://dj-copilot-two.vercel.app/biblioteca), introdueix l
 - **Per eliminar** al mòbil, toca els tres punts de la cançó i tria **Elimina de la biblioteca**. A l’ordinador prem la paperera. Revisa la selecció abans de confirmar. L’eliminació al núvol és definitiva i també treu la pista de la cua. La creu del mesclador només la treu de la cua.
 - **Per editar**, toca el títol, modifica el títol, l’artista o la carpeta i desa els canvis. Aquests noms són metadades de la biblioteca. Els fitxers originals de l’ordinador conserven el nom.
 - **Per organitzar**, marca les caselles de les pistes i prem **Mou**. Pots triar una carpeta, crear-ne una de nova o deixar-les sense carpeta. També pots crear una carpeta amb el botó de carpeta amb el signe més i reanomenar-la amb el llapis del costat del nom. Les carpetes virtuals són d’un sol nivell i desapareixen quan queden buides.
-- **Organitza per artista** (icona de centelleigs al mòbil) mostra com es repartiran les pistes sense carpeta. Prem **Organitza** per aplicar-ho. En pujar música pots triar una carpeta de destinació o conservar el nom de la carpeta que conté cada fitxer.
+- **Artistes i estils** es generen a partir de les metadades. Les fotos d’artista provenen de Deezer. L’estil s’obté d’iTunes o s’estima a partir de les cançons del mateix artista amb BPM propers. El pots corregir a **Edita la cançó**. Dins d’una carpeta personal, **Afegeix cançons** mou les pistes seleccionades i **Elimina carpeta** conserva les cançons a la biblioteca.
 - **Per mesclar**, toca el signe més per afegir una cançó a la cua o la portada per reproduir-la. Amb les caselles també pots afegir diverses pistes en l’ordre de la llista. Torna amb **Mesclador** sense interrompre la música.
 
 La biblioteca del núvol és independent de la carpeta local. La branca `main` del repositori privat es desplega automàticament a Vercel. Els fitxers i les metadades viuen a Vercel Blob privat a París. Cada pujada rep un identificador i un permís temporal limitat a un objecte. La funció Python `api/analyze.py` reutilitza el detector local. La reproducció obté un enllaç temporal de cinc minuts. La sessió dura set dies.
@@ -18,7 +18,11 @@ La contrasenya original està a `data/access.txt` de l’ordinador de configurac
 
 ## Cua i transicions
 
-Escriu a **Cançó o artista** i prem Retorn per afegir el primer resultat o toca la fila que vulguis. **Carpetes** obre el selector amb gestos per afegir pistes i carpetes senceres. Pots treure una pista de la cua lliscant cap a l’esquerra o amb la creu. Les propostes es basen en el tempo i la tonalitat de l’última pista i prioritzen les que no han sonat recentment. Prem **+ Totes** per afegir-les juntes.
+Toca la portada per reproduir ara, el títol per afegir a la cua o la icona de la dreta per posar la pista a continuació. Prem **/** per cercar, **Retorn** per afegir el primer resultat disponible o **Maj + Retorn** per posar-lo primer. **Carpetes** permet afegir una carpeta sencera.
+
+El DJ completa la cua automàticament amb fins a tres pistes pendents. Tria cada pista segons la precedent, tenint en compte el tempo, la tonalitat, l’energia i la presència de veu. Les pistes que demanes passen davant de les marcades amb **DJ**. El botó **Manual** controla el moment de la mescla.
+
+A **Efectes** ajusta el filtre, els greus, l’eco i la pulsació dels dos canals. **Reinicia** neutralitza aquests quatre controls. Les entrades sincronitzades adapten el tempo mantenint el to mitjançant solapament de fragments semblants (WSOLA).
 
 Per trobar les portades, el navegador consulta iTunes amb el títol i l’artista de les pistes visibles. Desa l’adreça de la imatge al dispositiu fins a 30 dies. Les demos i les pistes sense coincidència mostren una il·lustració. Els fitxers d’àudio es mantenen privats.
 
@@ -40,7 +44,7 @@ python desktop/analyze.py
 
 El mòbil només necessita l’àudio i les metadades per mesclar. Compara diverses entrades i sortides i penalitza les coincidències de veu durant la mescla. Aquest càlcul es fa per al moment previst de la transició automàtica. Si avances la mescla, la veu pot coincidir en un altre punt.
 
-Quan detecta una pujada d’energia abans del drop, el mesclador pot suavitzar els aguts i aplicar un eco de mig temps. Si hi ha anàlisi vocal, evita aquest efecte als fragments amb veu prominent.
+El DJ varia els efectes cada vuit compassos i als canvis de secció. Alterna filtres, ecos i pulsacions segons l’energia. Si detecta veu prominent, limita l’efecte a un filtre suau.
 
 Cada pestanya recorda les sis últimes transicions completades durant la sessió. **Esborra** neteja aquesta memòria sense modificar les cançons. Els salts de pista no compten com a mescles.
 
@@ -63,7 +67,7 @@ A [la biblioteca local](http://127.0.0.1:8086/biblioteca) només es poden modifi
 3. Deixa que el mesclador faci la transició o tria un estil. Per avançar-la, prem **Mescla al següent compàs**.
 4. Durant la mescla pots posar en pausa tots dos reproductors. La pista entrant recupera el tempo original durant un compàs.
 
-Copia fitxers complets MP3, WAV o FLAC de 12 segons o més a `music/`. El nom recomanat és `Artista - Títol.flac`. El servidor comprova la carpeta cada cinc segons i la biblioteca es refresca cada vuit segons. La primera anàlisi pot trigar. Els errors queden registrats fins que es modifica el fitxer. La cua és temporal. En carregar la pàgina s’agafen fins a cinc pistes analitzades. Pots retirar les demos movent la carpeta `music/demo/` fora de `music/`.
+Copia fitxers complets MP3, WAV o FLAC de 12 segons o més a `music/`. El nom recomanat és `Artista - Títol.flac`. El servidor comprova la carpeta cada cinc segons i la biblioteca es refresca cada vuit segons. La primera anàlisi pot trigar. Els errors queden registrats fins que es modifica el fitxer. La cua és temporal. En carregar la pàgina es prepara la primera pista disponible i el DJ omple la cua. Pots retirar les demos movent la carpeta `music/demo/` fora de `music/`.
 
 ## Instal·lació des de zero
 

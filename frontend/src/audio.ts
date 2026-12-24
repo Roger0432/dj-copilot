@@ -1,9 +1,13 @@
+import { rack, freestyle } from "./effects";
+import { stretch } from "./tempo";
 import type { Plan } from "./transition";
 export type Track = {
   id: string;
   artist: string;
   title: string;
   folder?: string;
+  genre?: string;
+  estimated?: boolean;
   key: string;
   bpm: number;
   duration: number;
@@ -32,6 +36,9 @@ export function smartOrder(
       const same = t.key.at(-1) === current.key.at(-1);
       return (
         Math.abs(Math.log(t.bpm / current.bpm)) * 100 +
+        Math.abs((current.peaks.at(-30) ?? 0) - (t.peaks[30] ?? 0)) * 2 +
+        (current.ai?.voice.at(-2) ?? 0) * (t.ai?.voice[1] ?? 0) * 3 +
+        (current.genre && t.genre && current.genre !== t.genre ? 1 : 0) +
         (distance === 0
           ? same
             ? 0
@@ -58,8 +65,35 @@ function deck(
   rate = 1,
   release = start,
 ) {
-  const source = ctx.createBufferSource(),
+  const source = ctx.createGain(),
     gain = ctx.createGain();
+  const tail = ctx.createBufferSource();
+  tail.buffer = buffer;
+  tail.connect(source);
+  const hz = buffer.sampleRate;
+  let head: AudioBufferSourceNode | undefined;
+  const recovery = rate === 1 ? 0 : 240 / track.bpm;
+  if (recovery) {
+    const from = Math.round(offset * hz);
+    const input = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
+      buffer.getChannelData(c).subarray(from),
+    );
+    const data = stretch(input, hz, rate, release - start, recovery);
+    if (data) {
+      const clip = ctx.createBuffer(input.length, data.out[0].length, hz);
+      data.out.forEach((v, c) => clip.copyToChannel(v, c));
+      head = ctx.createBufferSource();
+      head.buffer = clip;
+      head.connect(source);
+      head.start(start);
+      tail.start(start + clip.duration, (from + data.resume) / hz);
+    } else rate = 1;
+  }
+  if (!head) tail.start(start, offset);
+  function stop(time = 0) {
+    head?.stop(time);
+    tail.stop(time);
+  }
   const band = (type: BiquadFilterType, hz: number) => {
     const node = ctx.createBiquadFilter();
     node.type = type;
@@ -69,58 +103,16 @@ function deck(
   const bass = band("lowshelf", 240),
     mid = band("peaking", 1200),
     high = band("highshelf", 6000);
-  source.connect(bass).connect(mid).connect(high).connect(gain).connect(out);
-  source.buffer = buffer;
-  source.playbackRate.setValueAtTime(rate, start);
-  const recovery = rate === 1 ? 0 : 240 / track.bpm;
-  if (recovery) {
-    source.playbackRate.setValueAtTime(rate, release);
-    source.playbackRate.linearRampToValueAtTime(1, release + recovery);
-  }
-  // Shape a build-up only after tempo recovery, independently of mix EQ.
-  const beat = 60 / track.bpm;
-  const drop = track.bars.find((t) => t >= track.sections.drop - beat / 2);
-  if (
-    drop !== undefined &&
-    drop < track.sections.outro &&
-    drop > offset + beat * 8
-  ) {
-    const at =
-      start + drop - offset - (rate - 1) * (release - start + recovery / 2);
-    const from = at - beat * 8;
-    const voice =
-      track.ai?.voice.slice(
-        Math.floor((drop - beat * 8) / 2),
-        Math.ceil(drop / 2),
-      ) ?? [];
-    const peak = (t: number) =>
-      track.peaks[Math.floor((t * track.peaks.length) / track.duration)] ?? 0;
-    const lift =
-      [0, 1, 2, 3].reduce(
-        (v, i) => v + peak(drop + i * beat) - peak(drop - (i + 1) * beat),
-        0,
-      ) / 4;
-    if (
-      from > release + recovery &&
-      lift > 0.045 &&
-      Math.max(0, ...voice) < 0.45
-    ) {
-      const depth = Math.min(7, 2 + lift * 14);
-      high.gain.setValueAtTime(0, from);
-      high.gain.linearRampToValueAtTime(-depth, at - beat);
-      high.gain.linearRampToValueAtTime(0, at);
-      // A restrained, tempo-synced echo on the final beat.
-      const delay = ctx.createDelay(2),
-        send = ctx.createGain();
-      delay.delayTime.value = beat / 2;
-      send.gain.value = 0;
-      send.gain.setValueAtTime(0, at - beat);
-      send.gain.linearRampToValueAtTime(0.13, at - 0.9 * beat);
-      send.gain.linearRampToValueAtTime(0, at - 0.5 * beat);
-      source.connect(send).connect(delay).connect(gain);
-    }
-  }
-  source.start(start, offset);
+  const origin = start - offset - (rate - 1) * (release - start + recovery / 2);
+  const events = freestyle(
+    ctx,
+    source,
+    bass,
+    track,
+    origin,
+    release + recovery,
+  );
+  bass.connect(mid).connect(high).connect(gain).connect(out);
   // Integral of the linear tempo ramp, in source seconds.
   function position(time: number) {
     const elapsed = Math.max(0, time - start);
@@ -137,6 +129,9 @@ function deck(
   }
   return {
     source,
+    tail,
+    stop,
+    events,
     gain: gain.gain,
     bass: bass.gain,
     mid: mid.gain,
@@ -152,6 +147,7 @@ export class Mixer {
   // Leave headroom for scheduling jitter. All decks share this clock.
   ctx = new AudioContext({ latencyHint: 0.08 });
   master = this.ctx.createGain();
+  effects = rack(this.ctx, this.master);
   active?: ReturnType<typeof deck>;
   incoming?: ReturnType<typeof deck>;
   cache = new Map<string, Promise<AudioBuffer>>();
@@ -172,8 +168,8 @@ export class Mixer {
     this.pending = undefined;
     for (const deck of [this.active, this.incoming]) {
       if (!deck) continue;
-      deck.source.onended = null;
-      deck.source.stop();
+      deck.tail.onended = null;
+      deck.stop();
     }
     this.incoming = this.active = undefined;
     for (const controller of this.downloads.values()) controller.abort();
@@ -265,18 +261,19 @@ export class Mixer {
       this.ctx.currentTime + Math.max(0.04, this.ctx.baseLatency || 0);
     const old = this.active;
     if (old) {
-      old.source.onended = null;
+      old.tail.onended = null;
       old.gain.cancelScheduledValues(start);
       old.gain.setValueAtTime(1, start);
       old.gain.linearRampToValueAtTime(0, start + 0.012);
-      old.source.stop(start + 0.012);
+      old.stop(start + 0.012);
     }
-    this.active = deck(this.ctx, this.master, t, buffer, start, offset);
+    this.effects.tempo(t.bpm);
+    this.active = deck(this.ctx, this.effects.input, t, buffer, start, offset);
     if (old) {
       this.active.gain.setValueAtTime(0, start);
       this.active.gain.linearRampToValueAtTime(1, start + 0.012);
     }
-    this.active.source.onended = () => this.onFinish();
+    this.active.tail.onended = () => this.onFinish();
   }
   mix(next: Track, buffer: AudioBuffer, plan: Plan, automatic = false) {
     this.cancelPending();
@@ -321,7 +318,7 @@ export class Mixer {
             : length;
     const b = (this.incoming = deck(
       ctx,
-      this.master,
+      this.effects.input,
       next,
       buffer,
       start,
@@ -344,13 +341,7 @@ export class Mixer {
       ramp(b.high, -4, 0, start, end);
     }
     if (style === "vinyl") {
-      ramp(
-        a.source.playbackRate,
-        1,
-        0.04,
-        start,
-        start + Math.min(1.7, length),
-      );
+      ramp(a.high, 0, -32, start, start + Math.min(1.7, length));
     }
     if (style === "echo") {
       const delay = ctx.createDelay(),
@@ -362,7 +353,7 @@ export class Mixer {
       send.gain.value = 0;
       ramp(send.gain, 0, 0.4, start, start + 0.18);
       ramp(send.gain, 0.4, 0, start + fade * 0.6, start + fade);
-      a.source.connect(send).connect(delay).connect(this.master);
+      a.source.connect(send).connect(delay).connect(this.effects.input);
       delay.connect(feedback).connect(delay);
       feedback.gain.setValueAtTime(0, end + 2);
       const tail = ctx.createConstantSource();
@@ -393,7 +384,7 @@ export class Mixer {
       };
       marker.start(start);
       marker.stop(start + 0.001);
-      const finished = a.source.onended;
+      const finished = a.tail.onended;
       if (automatic)
         this.pending = {
           start,
@@ -401,30 +392,26 @@ export class Mixer {
             marker.onended = null;
             marker.stop();
             marker.disconnect();
-            b.source.stop();
+            b.stop();
             clearEcho?.();
-            for (const param of [
-              a.gain,
-              a.bass,
-              a.mid,
-              a.source.playbackRate,
-            ]) {
+            for (const param of [a.gain, a.bass, a.mid, a.high]) {
               param.cancelScheduledValues(start);
             }
             // A later stop replaces the earlier scheduled stop. Let the buffer end naturally.
-            a.source.stop(ctx.currentTime + a.track.duration + 5);
-            a.source.onended = finished;
+            a.stop(ctx.currentTime + a.track.duration + 5);
+            a.tail.onended = finished;
           },
         };
     }
-    a.source.onended = () => {
+    a.tail.onended = () => {
       this.pending = undefined;
       this.active = b;
+      this.effects.tempo(next.bpm);
       this.incoming = undefined;
-      b.source.onended = () => this.onFinish();
+      b.tail.onended = () => this.onFinish();
       this.onChange(a.track, next, { ...plan, bar });
     };
-    a.source.stop(start + fade);
+    a.stop(start + fade);
     return bar;
   }
 }

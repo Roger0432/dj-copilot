@@ -745,3 +745,77 @@
     gap: 7px;
   }
 }
+
+.portrait {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background: #443b60;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #ede2ff;
+}
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.artist-strip {
+  display: none;
+}
+.folder-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.folder-actions button {
+  font-size: 13px;
+  color: var(--lime);
+}
+.folder-actions button + button {
+  color: #fc98ae;
+}
+@media (max-width: 980px) {
+  .artist-strip {
+    display: flex;
+    gap: 6px;
+    overflow: auto;
+    scrollbar-width: thin;
+    margin-bottom: 10px;
+  }
+  .artist-strip button {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    width: 74px;
+    padding: 4px;
+    gap: 4px;
+    color: #c6c5d3;
+    font-size: 11px;
+  }
+  .artist-strip button[aria-pressed="true"] {
+    color: var(--lime);
+    background: #c0fa6217;
+  }
+  .artist-strip small {
+    display: none;
+  }
+  .artist-strip span:not(.portrait) {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .artist-strip .portrait {
+    width: 42px;
+    height: 42px;
+  }
+}
+@media (max-width: 380px) {
+  .folder-actions button {
+    font-size: 11px;
+    padding: 0 3px;
+  }
+}

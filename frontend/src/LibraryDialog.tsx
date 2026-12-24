@@ -12,7 +12,6 @@ import {
 import type { Track } from "./audio";
 import { Uploader, saveVoice } from "./Cloud";
 import {
-  counts,
   folderName,
   matches,
   saveChanges,
@@ -25,7 +24,8 @@ export type Panel =
   | { type: "upload" | "analyze" }
   | { type: "create"; items: Track[]; suggest: string }
   | {
-      type: "edit" | "options" | "move" | "delete" | "rename" | "organize";
+      type:
+        "edit" | "options" | "move" | "delete" | "rename" | "clear" | "addTo";
       items: Track[];
     };
 
@@ -38,7 +38,8 @@ const titles = {
   move: "Mou a una carpeta",
   delete: "Elimina de la biblioteca",
   rename: "Reanomena la carpeta",
-  organize: "Organitza per artista",
+  clear: "Elimina la carpeta",
+  addTo: "Afegeix cançons a la carpeta",
 };
 const NEW = "/";
 type Props = {
@@ -79,14 +80,23 @@ export function LibraryDialog({
     [progress, setProgress] = useState("");
   const [title, setTitle] = useState(first?.title ?? ""),
     [artist, setArtist] = useState(first?.artist ?? "");
+  const [genre, setGenre] = useState(
+    first?.estimated || first?.genre === "Sense estil"
+      ? ""
+      : (first?.genre ?? ""),
+  );
   const [folder, setFolder] = useState(
-    type === "edit"
-      ? first.folder || ""
-      : type === "move"
-        ? !folders.length
-          ? NEW
-          : ""
-        : NEW,
+    type === "addTo"
+      ? activeFolder!
+      : type === "clear"
+        ? ""
+        : type === "edit"
+          ? first.folder || ""
+          : type === "move"
+            ? !folders.length
+              ? NEW
+              : ""
+            : NEW,
   );
   const [name, setName] = useState(
     panel.type === "create"
@@ -97,12 +107,12 @@ export function LibraryDialog({
   );
   const [selected, setSelected] = useState(items.map((t) => t.id)),
     [query, setQuery] = useState("");
-  const [destination, setDestination] = useState(activeFolder ?? NEW);
-  const choices = tracks.filter((t) => matches(t, query));
+  const [destination, setDestination] = useState(activeFolder ?? "");
+  const choices = tracks.filter(
+    (t) => (type !== "addTo" || t.folder !== activeFolder) && matches(t, query),
+  );
   const invalid =
     folder === NEW && (!name.trim() || name.trim() !== folderName(name));
-  const groups =
-    type === "organize" ? counts(items.map((t) => folderName(t.artist))) : [];
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
@@ -161,15 +171,10 @@ export function LibraryDialog({
         )
       )
         goTo = null;
-    } else if (type === "organize") {
-      changes = groups.map(([group]) => ({
-        action: "move",
-        folder: group,
-        ids: items
-          .filter((t) => folderName(t.artist) === group)
-          .map((t) => t.id),
-      }));
-      message = "S’han organitzat " + songCount(items.length) + " per artista";
+    } else if (type === "clear") {
+      changes = [{ action: "move", ids: selected, folder: "" }];
+      message =
+        "S’ha eliminat la carpeta. Les cançons continuen a la biblioteca.";
       goTo = null;
     } else {
       if (invalid) {
@@ -194,6 +199,7 @@ export function LibraryDialog({
             id: first.id,
             title: title.trim(),
             artist: artist.trim(),
+            genre: genre.trim(),
             folder: destination,
           },
         ];
@@ -230,7 +236,7 @@ export function LibraryDialog({
       ? Trash2
       : type === "upload"
         ? Upload
-        : type === "organize" || type === "analyze"
+        : type === "analyze"
           ? Sparkles
           : type === "create"
             ? FolderPlus
@@ -283,7 +289,6 @@ export function LibraryDialog({
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
             >
-              <option value={NEW}>Conserva les carpetes d’origen</option>
               <option value="">Sense carpeta</option>
               {folders.map((f) => (
                 <option key={f}>{f}</option>
@@ -353,22 +358,11 @@ export function LibraryDialog({
                   </p>
                 )}
               </>
-            ) : type === "organize" ? (
-              <>
-                <p>
-                  Es mouran {songCount(items.length)} sense carpeta. Les que ja
-                  has classificat es quedaran on són.
-                </p>
-                <div className="review">
-                  {groups.map(([group, n]) => (
-                    <div className="row" key={group}>
-                      <Folder size={17} />
-                      <b>{group}</b>
-                      <small>{songCount(n)}</small>
-                    </div>
-                  ))}
-                </div>
-              </>
+            ) : type === "clear" ? (
+              <p>
+                Vols eliminar «{activeFolder}»? Les {items.length} pistes es
+                conservaran a la biblioteca.
+              </p>
             ) : (
               <>
                 {type === "edit" && (
@@ -389,6 +383,19 @@ export function LibraryDialog({
                         maxLength={512}
                         value={artist}
                         onChange={(e) => setArtist(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Estil musical
+                      <input
+                        maxLength={80}
+                        value={genre}
+                        placeholder={
+                          first.estimated
+                            ? first.genre + " (estimat)"
+                            : "P. ex. House"
+                        }
+                        onChange={(e) => setGenre(e.target.value)}
                       />
                     </label>
                   </>
@@ -427,10 +434,13 @@ export function LibraryDialog({
                     />
                   </label>
                 )}
-                {type === "create" && (
+                {(type === "create" || type === "addTo") && (
                   <>
                     <label>
-                      Tria almenys una cançó · {selected.length}
+                      {type === "addTo"
+                        ? "Mou a «" + activeFolder + "»"
+                        : "Tria almenys una cançó"}{" "}
+                      · {selected.length}
                       <input
                         type="search"
                         placeholder="Cerca per títol o artista"
@@ -454,7 +464,9 @@ export function LibraryDialog({
                           />
                           <span>
                             {t.title}
-                            <small>{t.artist}</small>
+                            <small>
+                              {t.artist} {t.folder && " · " + t.folder}
+                            </small>
                           </span>
                         </label>
                       ))}
@@ -481,9 +493,11 @@ export function LibraryDialog({
                       ? "Crea la carpeta"
                       : type === "move"
                         ? "Mou"
-                        : type === "organize"
-                          ? "Organitza"
-                          : "Desa els canvis"}
+                        : type === "clear"
+                          ? "Elimina la carpeta"
+                          : type === "addTo"
+                            ? "Afegeix a la carpeta"
+                            : "Desa els canvis"}
               </button>
             </div>
           </fieldset>

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node modes.test.mjs && node voice.test.mjs && node lyrics.test.mjs && node smoke.mjs && node queue.test.mjs",
+    "test": "node tempo.test.mjs && node modes.test.mjs && node voice.test.mjs && node catalog.test.mjs && node lyrics.test.mjs && node smoke.mjs && node queue.test.mjs",
     "build": "tsc && vite build",
     "dev": "vite"
   },

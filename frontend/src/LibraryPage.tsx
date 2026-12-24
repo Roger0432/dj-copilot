@@ -1,4 +1,4 @@
-import { Cover } from "./Cover";
+import { Cover, Portrait, album } from "./Cover";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpDown,
@@ -44,7 +44,8 @@ type Props = {
   onChange: (c: Change) => void;
   refresh: () => void;
 };
-type Filter = { kind: "all" } | { kind: "artist" | "folder"; name: string };
+type Filter =
+  { kind: "all" } | { kind: "artist" | "folder" | "genre"; name: string };
 const all: Filter = { kind: "all" };
 const formatDuration = (s: number) =>
   Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
@@ -57,7 +58,7 @@ const sorts = {
 };
 
 export function LibraryPage({
-  tracks,
+  tracks: originals,
   order,
   cloud,
   loading,
@@ -72,6 +73,51 @@ export function LibraryPage({
   onChange,
   refresh,
 }: Props) {
+  const [genres, setGenres] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    // Resolve shared artist catalogues first. Missing individual titles
+    // must not hold up the rest of the library.
+    for (const t of originals) {
+      if (t.genre || t.demo) continue;
+      void album(t).then(({ genre }) => {
+        if (live && genre)
+          setGenres((prev) => ({
+            ...prev,
+            [t.id + t.title + t.artist]: genre,
+          }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [originals]);
+  const tracks = useMemo(() => {
+    const known = (t: Track) =>
+      t.genre ||
+      genres[t.id + t.title + t.artist] ||
+      (t.demo ? "Electrònica" : "");
+    const reference = new Map<string, Track[]>();
+    for (const t of originals) {
+      if (!known(t)) continue;
+      if (!reference.has(t.artist)) reference.set(t.artist, []);
+      reference.get(t.artist)!.push(t);
+    }
+    return originals.map((t) => {
+      const exact = known(t);
+      if (exact) return { ...t, genre: exact };
+      const near = [...(reference.get(t.artist) ?? [])]
+        .sort((a, b) => Math.abs(a.bpm - t.bpm) - Math.abs(b.bpm - t.bpm))
+        .slice(0, 5);
+      const votes = counts(near.map(known)).sort((a, b) => b[1] - a[1]);
+      return {
+        ...t,
+        genre: votes[0]?.[0] ?? "Sense estil",
+        estimated: !!near.length,
+      };
+    });
+  }, [originals, genres]);
+  const styles = useMemo(() => counts(tracks.map((t) => t.genre)), [tracks]);
   const [filter, setFilter] = useState<Filter>(all);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<keyof typeof sorts>("title");
@@ -164,7 +210,14 @@ export function LibraryPage({
         aria-pressed={active}
         onClick={() => choose(f)}
       >
-        <Icon size={17} />
+        {f.kind === "artist" ? (
+          <Portrait
+            name={label}
+            demo={tracks.find((t) => t.artist === label)?.demo ?? false}
+          />
+        ) : (
+          <Icon size={17} />
+        )}
         <span>{label}</span>
         <small>{n}</small>
       </button>
@@ -174,14 +227,6 @@ export function LibraryPage({
     filter.kind === "all"
       ? "Totes les cançons"
       : filter.name || "Sense carpeta";
-  const organize = (
-    <button
-      className="organize"
-      onClick={() => setPanel({ type: "organize", items: unsorted })}
-    >
-      <Sparkles size={16} /> Organitza per artista
-    </button>
-  );
   const newFolder = (
     <button
       title="Nova carpeta"
@@ -246,11 +291,12 @@ export function LibraryPage({
       )}
       <div className="catalog-layout">
         <aside>
-          <div className="side-label">Carpetes{newFolder}</div>
+          <div className="side-label">Les meves carpetes{newFolder}</div>
           {nav(all, "Totes les cançons", tracks.length)}
           {nav({ kind: "folder", name: "" }, "Sense carpeta", unsorted.length)}
           {folders.map(([name, n]) => nav({ kind: "folder", name }, name, n))}
-          {!!unsorted.length && organize}
+          <div className="side-label">Estils</div>
+          {styles.map(([name, n]) => nav({ kind: "genre", name }, name, n))}
           {!!artists.length && <div className="side-label">Artistes</div>}
           {artists.map(([name, n]) => nav({ kind: "artist", name }, name, n))}
         </aside>
@@ -289,7 +335,7 @@ export function LibraryPage({
             <label className="filter-choice">
               <FolderOpen size={17} />
               <select
-                aria-label="Filtra per carpeta o artista"
+                aria-label="Filtra per carpeta, estil o artista"
                 value={
                   filter.kind === "all"
                     ? "all"
@@ -301,8 +347,12 @@ export function LibraryPage({
                     key === "all"
                       ? all
                       : {
-                          kind: key.startsWith("folder:") ? "folder" : "artist",
-                          name: key.slice(7),
+                          kind: key.startsWith("folder:")
+                            ? "folder"
+                            : key.startsWith("genre:")
+                              ? "genre"
+                              : "artist",
+                          name: key.slice(key.indexOf(":") + 1),
                         },
                   );
                 }}
@@ -312,6 +362,13 @@ export function LibraryPage({
                   <option value="folder:">Sense carpeta</option>
                   {folders.map(([name]) => (
                     <option key={name} value={"folder:" + name}>
+                      {name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Estils">
+                  {styles.map(([name]) => (
+                    <option key={name} value={"genre:" + name}>
                       {name}
                     </option>
                   ))}
@@ -327,16 +384,22 @@ export function LibraryPage({
               <ChevronDown size={15} />
             </label>
             {newFolder}
-            {!!unsorted.length && (
-              <button
-                title="Organitza per artista"
-                aria-label="Organitza per artista"
-                onClick={() => setPanel({ type: "organize", items: unsorted })}
-              >
-                <Sparkles size={18} />
-              </button>
-            )}
           </div>
+          <div className="artist-strip">
+            {artists.map(([name, n]) => nav({ kind: "artist", name }, name, n))}
+          </div>
+          {activeFolder && (
+            <div className="folder-actions">
+              <button onClick={() => setPanel({ type: "addTo", items: [] })}>
+                <Plus size={16} /> Afegeix cançons
+              </button>
+              <button
+                onClick={() => setPanel({ type: "clear", items: folderItems })}
+              >
+                <Trash2 size={16} /> Elimina carpeta
+              </button>
+            </div>
+          )}
           <div className="record-list">
             <div
               className={
@@ -500,7 +563,9 @@ export function LibraryPage({
                         {t.title}
                       </b>
                       <small>
-                        {t.artist}
+                        {t.artist} · {t.estimated ? "≈ " : ""}
+                        {t.genre}
+                        {t.estimated ? " (estimat)" : ""}
                         {t.folder && t.folder !== t.artist && (
                           <span className="compact-folder"> · {t.folder}</span>
                         )}

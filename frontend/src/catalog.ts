@@ -7,6 +7,7 @@ export type Mutation =
       action: "edit";
       id: string;
       artist: string;
+      genre?: string;
       title: string;
       folder: string;
     };
@@ -26,9 +27,9 @@ export const folderName = (name: string) =>
     .slice(0, 80)
     .trim();
 export const matches = (t: Track, term: string) =>
-  normalize(t.title + " " + t.artist + " " + (t.folder || "")).includes(
-    normalize(term),
-  );
+  normalize(
+    t.title + " " + t.artist + " " + (t.folder || "") + " " + (t.genre || ""),
+  ).includes(normalize(term));
 export function counts(names: string[]) {
   const map = new Map<string, number>();
   for (const name of names) map.set(name, (map.get(name) ?? 0) + 1);

@@ -21,7 +21,7 @@ import {
   Music2,
   History,
 } from "lucide-react";
-import { Mixer, type Track } from "./audio";
+import { Mixer, smartOrder, type Track } from "./audio";
 import { Lyrics } from "./Lyrics";
 import { Cover, artwork } from "./Cover";
 import { Login } from "./Cloud";
@@ -32,6 +32,8 @@ import {
   type Choice,
   type Memory,
 } from "./transition";
+import { EffectsPanel } from "./EffectsPanel";
+import { neutral, type Effects } from "./effects";
 import { QueuePanel } from "./QueuePanel";
 import type { Change } from "./catalog";
 import "@fontsource-variable/manrope";
@@ -103,6 +105,10 @@ function Wave({
   const [preview, setPreview] = useState<number>();
   useEffect(() => setPreview(undefined), [t.id]);
   const display = preview ?? time;
+  const active =
+    mixer?.incoming?.track.id === t.id ? mixer.incoming : mixer?.active;
+  const now = mixer?.ctx.currentTime ?? 0;
+  const accent = active?.events.find((e) => e.at <= now && now < e.end);
   const percent = (n: number) => (n / t.duration) * 100 + "%";
   return (
     <>
@@ -148,6 +154,7 @@ function Wave({
         </div>
         <div className="times">
           <span>{fmt(display)}</span>
+          {accent && <strong>DJ · {accent.label}</strong>}
           <span>{fmt(t.duration)}</span>
         </div>
       </div>
@@ -179,11 +186,17 @@ function App() {
   const [cloud, setCloud] = useState(false),
     [login, setLogin] = useState(false);
   const [tracks, setTracks] = useState<Track[]>([]),
-    [order, setOrder] = useState<string[]>([]);
+    [requests, setOrder] = useState<string[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
   const [history, setHistory] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false),
     [busy, setBusy] = useState(false);
   const [time, setTime] = useState(0);
+  const [effects, setEffects] = useState(neutral);
+  function updateEffects(value: Effects) {
+    setEffects(value);
+    mixer.current?.effects.set(value);
+  }
   const [volume, setVolume] = useState(0.78);
   const [automatic, setAutomatic] = useState(true);
   const [choice, setChoice] = useState<Partial<Choice>>();
@@ -199,7 +212,38 @@ function App() {
   const revision = useRef(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
-  const current = tracks.find((t) => t.id === order[0]);
+  const current = tracks.find((t) => t.id === requests[0]);
+  const order = useMemo(() => {
+    const last = tracks.find((t) => t.id === requests.at(-1));
+    if (!current || !last || requests.length >= 4) return requests;
+    const used = new Set([...requests, ...removed]);
+    const pool = tracks.filter((t) => !t.error && !used.has(t.id));
+    const recent = new Set(
+      history.slice(0, Math.min(5, Math.max(0, pool.length - 1))),
+    );
+    const fresh = pool.filter((t) => !recent.has(t.id));
+    const tail = smartOrder(last, fresh, 4 - requests.length);
+    // Keep a two-track library playing even after a manual removal.
+    if (!tail.length && requests.length === 1) {
+      const fallback = tracks.find((t) => !t.error && t.id !== current.id);
+      if (fallback) tail.push(fallback);
+    }
+    return [...requests, ...tail.map((t) => t.id)];
+  }, [tracks, current, requests, history, removed]);
+  function enqueue(ids: string[], first = false) {
+    setOrder((prev) => {
+      const fixed = mixing ? 2 : 1;
+      const front = prev.slice(0, fixed),
+        rest = prev.slice(fixed);
+      return [
+        ...new Set(first ? [...front, ...ids, ...rest] : [...prev, ...ids]),
+      ];
+    });
+  }
+  function removeQueued(id: string) {
+    setRemoved((prev) => [...prev, id]);
+    setOrder((prev) => prev.filter((item) => item !== id));
+  }
   const next = tracks.find((t) => t.id === order[1]),
     locked = mixing || busy;
   const [entered, setEntered] = useState(false);
@@ -216,7 +260,7 @@ function App() {
     () =>
       current && next
         ? planTransition(current, next, choice, {
-            mode: "natural",
+            mode: "creative",
             recent,
             seed,
             following,
@@ -301,7 +345,7 @@ function App() {
         const valid = all.filter((t) => !t.error);
         if (!initialized.current && valid.length) {
           initialized.current = true;
-          setOrder(valid.slice(0, 5).map((t) => t.id));
+          setOrder([valid[0].id]);
         } else
           setOrder((prev) =>
             prev.filter((id) => valid.some((t) => t.id === id)),
@@ -374,15 +418,15 @@ function App() {
       const t = change.track;
       initialized.current = true;
       setTracks((prev) => [...prev.filter((x) => x.id !== t.id), t]);
-      setOrder((prev) =>
-        prev.length < 5 && !prev.includes(t.id) ? [...prev, t.id] : prev,
-      );
+      setOrder((prev) => (prev.length ? prev : [t.id]));
       return;
     }
     if (change.action === "edit") {
-      const { id, title, artist, folder } = change;
+      const { id, title, artist, folder, genre } = change;
       setTracks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, title, artist, folder } : t)),
+        prev.map((t) =>
+          t.id === id ? { ...t, title, artist, folder, genre } : t,
+        ),
       );
       return;
     }
@@ -405,7 +449,10 @@ function App() {
   }, [order.length, tracks]);
   function connect() {
     const m = (mixer.current ??= new Mixer());
-    if (!m.active) m.master.gain.value = volume;
+    if (!m.active) {
+      m.master.gain.value = volume;
+      m.effects.set(effects);
+    }
     return m;
   }
   async function run(action: (m: Mixer) => Promise<void>) {
@@ -435,8 +482,9 @@ function App() {
     });
   }
   function advance() {
-    setHistory((h) => [order[0], ...h]);
-    setOrder((q) => q.slice(1));
+    setHistory((h) => [order[0], ...h.slice(0, 99)]);
+    setRemoved([]);
+    setOrder((q) => [next!.id, ...q.slice(1).filter((id) => id !== next!.id)]);
   }
   function skip() {
     if (next) start(next, 0, true, advance);
@@ -455,6 +503,7 @@ function App() {
   if (mixer.current) {
     const m = mixer.current;
     m.onStart = () => {
+      if (m.incoming) enqueue([m.incoming.track.id], true);
       setMixing(true);
       setEntered(true);
     };
@@ -496,8 +545,10 @@ function App() {
       if (
         m.active?.track.id === current.id &&
         m.mix(next, b, plan) !== undefined
-      )
+      ) {
+        enqueue([next.id], true);
         setMixing(true);
+      }
     });
   }
   function adjust(v: number) {
@@ -582,10 +633,17 @@ function App() {
       session.setPositionState?.({
         duration: shown.duration,
         position: Math.min(shown.duration, deck.position(m.ctx.currentTime)),
-        playbackRate: deck.source.playbackRate.value,
+        playbackRate: 1,
       });
     else session.setPositionState?.();
   });
+  function playTrack(t: Track) {
+    start(t, 0, true, () => {
+      if (current) setHistory((prev) => [current.id, ...prev]);
+      setRemoved([]);
+      setOrder((prev) => [t.id, ...prev.slice(1).filter((id) => id !== t.id)]);
+    });
+  }
   if (login) return <Login />;
   return (
     <main>
@@ -631,7 +689,7 @@ function App() {
       {library ? (
         <LibraryPage
           tracks={tracks}
-          order={order}
+          order={requests}
           cloud={cloud}
           loading={loading}
           online={online}
@@ -641,19 +699,9 @@ function App() {
           notify={setNotice}
           onChange={changeCatalog}
           refresh={() => setRefreshKey((n) => n + 1)}
-          remove={(id) =>
-            setOrder((prev) => prev.filter((item) => item !== id))
-          }
-          enqueue={(ids) => setOrder((prev) => [...new Set([...prev, ...ids])])}
-          play={(t) =>
-            start(t, 0, true, () => {
-              if (current) setHistory((prev) => [current.id, ...prev]);
-              setOrder((prev) => [
-                t.id,
-                ...prev.slice(1).filter((id) => id !== t.id),
-              ]);
-            })
-          }
+          remove={removeQueued}
+          enqueue={enqueue}
+          play={playTrack}
         />
       ) : current && shown ? (
         <>
@@ -726,118 +774,154 @@ function App() {
               </div>
             </div>
           </section>
+          <nav className="dock" aria-label="Accés ràpid">
+            <button
+              onClick={() => document.getElementById("songs")?.scrollIntoView()}
+            >
+              <Music2 size={16} />
+              Pistes
+            </button>
+            <button
+              onClick={() =>
+                document.getElementById("up-next")?.scrollIntoView()
+              }
+            >
+              Cua · {order.length - 1}
+            </button>
+            <button
+              onClick={() =>
+                document.getElementById("effects")?.scrollIntoView()
+              }
+            >
+              <SlidersHorizontal size={15} /> FX
+            </button>
+            <button disabled={locked || !next} onClick={mix}>
+              <ArrowRightLeft size={16} /> Mescla
+            </button>
+          </nav>
           <div className="columns">
-            <section className="transition">
-              <div className="row transition-head">
-                <h2>
-                  <ArrowRightLeft />
-                  Transició
-                </h2>
-                <button
-                  role="switch"
-                  aria-checked={automatic}
-                  aria-label="Mescla automàtica"
-                  className="auto-toggle"
-                  disabled={locked}
-                  onClick={() => setAutomatic(!automatic)}
-                >
-                  <i />
-                  {automatic ? "Automàtica" : "Manual"}
-                </button>
-              </div>
-              <div
-                className="styles"
-                role="group"
-                aria-label="Tipus de transició"
-              >
-                <button
-                  disabled={locked}
-                  aria-pressed={!choice}
-                  onClick={() => setChoice(undefined)}
-                >
-                  <Sparkles /> DJ automàtic
-                </button>
-                {styles.map(([key, label, Icon]) => (
-                  <button
-                    key={key}
-                    disabled={locked}
-                    aria-pressed={choice?.style === key}
-                    onClick={() => setChoice({ style: key })}
-                  >
-                    <Icon />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {next && plan ? (
-                <div className="proposal">
-                  <p>
-                    <Sparkles size={16} /> <b>{next.title}</b>
-                  </p>
-                  <small>
-                    {mixing
-                      ? "Transició en curs"
-                      : !automatic
-                        ? "Prem el botó per mesclar al següent compàs."
-                        : autoError ||
-                          (scheduled === undefined && playing
-                            ? "Preparant la mescla…"
-                            : "Mescla a " +
-                              fmt(Math.round(scheduled ?? plan.bar)) +
-                              " · " +
-                              (choice
-                                ? "Durada ajustada al ritme."
-                                : plan.reason))}
-                  </small>
-                </div>
-              ) : (
-                <p className="no-plan">
-                  Afegeix una pista per preparar la transició.
-                </p>
-              )}
-              {recent.length > 0 && (
-                <div className="mix-memory">
-                  <History size={14} /> <span>Últimes mescles</span>
-                  {recent.map(({ style, bars }, i) => {
-                    const [, name, Icon] = styles.find(
-                      ([key]) => key === style,
-                    )!;
-                    return (
-                      <Icon
-                        size={15}
-                        key={i}
-                        aria-label={name + " · " + bars + " compassos"}
-                      />
-                    );
-                  })}
-                  <button
-                    disabled={locked}
-                    onClick={() => setRecent([])}
-                    aria-label="Esborra la memòria de sessió"
-                  >
-                    Esborra
-                  </button>
-                </div>
-              )}
-              <button className="cta" disabled={locked || !next} onClick={mix}>
-                <AudioLines />
-                {mixing
-                  ? "Mesclant amb " + next?.title
-                  : busy
-                    ? "Carregant…"
-                    : next
-                      ? "Mescla al següent compàs"
-                      : "Afegeix una pista a la cua"}
-              </button>
-            </section>
             <QueuePanel
-              history={history}
               tracks={tracks}
               order={order}
+              manual={requests.length}
               locked={locked}
-              setOrder={setOrder}
+              enqueue={enqueue}
+              play={playTrack}
+              removeQueued={removeQueued}
+              reorder={setOrder}
               notify={setNotice}
             />
+            <div id="effects" className="console">
+              <EffectsPanel value={effects} change={updateEffects} />
+
+              <section className="transition">
+                <div className="row transition-head">
+                  <h2>
+                    <ArrowRightLeft />
+                    Transició
+                  </h2>
+                  <button
+                    role="switch"
+                    aria-checked={automatic}
+                    aria-label="Mescla automàtica"
+                    className="auto-toggle"
+                    disabled={locked}
+                    onClick={() => setAutomatic(!automatic)}
+                  >
+                    <i />
+                    {automatic ? "Automàtica" : "Manual"}
+                  </button>
+                </div>
+                <div
+                  className="styles"
+                  role="group"
+                  aria-label="Tipus de transició"
+                >
+                  <button
+                    disabled={locked}
+                    aria-pressed={!choice}
+                    onClick={() => setChoice(undefined)}
+                  >
+                    <Sparkles /> DJ automàtic
+                  </button>
+                  {styles.map(([key, label, Icon]) => (
+                    <button
+                      key={key}
+                      disabled={locked}
+                      aria-pressed={choice?.style === key}
+                      onClick={() => setChoice({ style: key })}
+                    >
+                      <Icon />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {next && plan ? (
+                  <div className="proposal">
+                    <p>
+                      <Sparkles size={16} /> <b>{next.title}</b>
+                    </p>
+                    <small>
+                      {mixing
+                        ? "Transició en curs"
+                        : !automatic
+                          ? "Prem el botó per mesclar al següent compàs."
+                          : autoError ||
+                            (scheduled === undefined && playing
+                              ? "Preparant la mescla…"
+                              : "Mescla a " +
+                                fmt(Math.round(scheduled ?? plan.bar)) +
+                                " · " +
+                                (choice
+                                  ? "Durada ajustada al ritme."
+                                  : plan.reason))}
+                    </small>
+                  </div>
+                ) : (
+                  <p className="no-plan">
+                    Afegeix una pista per preparar la transició.
+                  </p>
+                )}
+                {recent.length > 0 && (
+                  <div className="mix-memory">
+                    <History size={14} /> <span>Últimes mescles</span>
+                    {recent.map(({ style, bars }, i) => {
+                      const [, name, Icon] = styles.find(
+                        ([key]) => key === style,
+                      )!;
+                      return (
+                        <Icon
+                          size={15}
+                          key={i}
+                          aria-label={name + " · " + bars + " compassos"}
+                        />
+                      );
+                    })}
+                    <button
+                      disabled={locked}
+                      onClick={() => setRecent([])}
+                      aria-label="Esborra la memòria de sessió"
+                    >
+                      Esborra
+                    </button>
+                  </div>
+                )}
+                <button
+                  className="cta"
+                  disabled={locked || !next}
+                  onClick={mix}
+                >
+                  <AudioLines />
+                  {mixing
+                    ? "Mesclant amb " + next?.title
+                    : busy
+                      ? "Carregant…"
+                      : next
+                        ? "Mescla al següent compàs"
+                        : "Afegeix una pista a la cua"}
+                </button>
+              </section>
+            </div>
           </div>
         </>
       ) : (

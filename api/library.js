@@ -34,6 +34,10 @@ function parseChanges(body) {
       return null;
     changes.title = title.trim();
     changes.artist = artist.trim();
+    if (body.genre !== undefined) {
+      if (!validField(body.genre, 80)) return null;
+      changes.genre = body.genre.trim();
+    }
   }
   return { action, ids: [...new Set(ids)], changes };
 }
