@@ -1,4 +1,4 @@
-import { useMemo, useEffect, useRef, useState } from "react";
+import { memo, useMemo, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   AudioLines,
@@ -26,6 +26,7 @@ import {
   History,
 } from "lucide-react";
 import { Mixer, type Track } from "./audio";
+import { Lyrics } from "./Lyrics";
 import { Cover } from "./Cover";
 import { Login } from "./Cloud";
 import { LibraryPage } from "./LibraryPage";
@@ -54,70 +55,105 @@ const fmt = (n: number) =>
   Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
 const sections = ["Intro", "Estrofa", "Drop", "Outro"];
 const palette = ["#56d8e6", "#a185ff", "#ff759f", "#ffc471"];
+const Peaks = memo(function Peaks({ track: t }: { track: Track }) {
+  const points = Object.values(t.sections);
+  return (
+    <svg viewBox="0 0 720 80" preserveAspectRatio="none">
+      {t.peaks.map((v, i) => {
+        const h = 3 + v * 75;
+        const section = points.findLastIndex(
+          (s) => s <= (i * t.duration) / 720,
+        );
+        return (
+          <rect
+            key={i}
+            x={i}
+            width=".88"
+            y={40 - h / 2}
+            height={h}
+            fill={palette[section]}
+          />
+        );
+      })}
+    </svg>
+  );
+});
 function Wave({
   track: t,
-  time,
+  time: initial,
+  mixer,
+  playing,
   seek,
   locked,
 }: {
   track: Track;
   time: number;
+  mixer: Mixer | null;
+  playing: boolean;
   seek: (s: number) => void;
   locked: boolean;
 }) {
   const points = Object.values(t.sections);
+  const [time, tick] = useState(initial);
+  useEffect(() => {
+    function update() {
+      const active = mixer?.active;
+      tick(
+        mixer && active?.track.id === t.id
+          ? Math.min(t.duration, active.position(mixer.ctx.currentTime))
+          : initial,
+      );
+    }
+    update();
+    if (!playing) return;
+    const id = setInterval(update, 100);
+    return () => clearInterval(id);
+  }, [mixer, t, playing, initial]);
+  const now = mixer?.ctx.currentTime ?? 0;
+  const incoming = mixer?.incoming;
+  const dominant =
+    incoming && now >= incoming.dominantAt ? incoming : undefined;
   const percent = (n: number) => (n / t.duration) * 100 + "%";
   return (
-    <div className="wave">
-      <div className="markers">
-        {points.map((s, i) => (
-          <button
-            key={i}
-            style={{ left: percent(s), color: palette[i] }}
+    <>
+      <div className="wave">
+        <div className="markers">
+          {points.map((s, i) => (
+            <button
+              key={i}
+              style={{ left: percent(s), color: palette[i] }}
+              disabled={locked}
+              onClick={() => seek(s)}
+            >
+              {sections[i]}
+            </button>
+          ))}
+        </div>
+        <div className="plot">
+          <Peaks track={t} />
+          <div className="elapsed" style={{ width: percent(time) }} />
+          <div className="needle" style={{ left: percent(time) }} />
+          <input
+            type="range"
+            min="0"
+            max={t.duration - 0.01}
+            step=".01"
+            value={time}
+            aria-label="Posició"
             disabled={locked}
-            onClick={() => seek(s)}
-          >
-            {sections[i]}
-          </button>
-        ))}
+            onChange={(e) => seek(+e.target.value)}
+          />
+        </div>
+        <div className="times">
+          <span>{fmt(time)}</span>
+          <span>{fmt(t.duration)}</span>
+        </div>
       </div>
-      <div className="plot">
-        <svg viewBox="0 0 720 80" preserveAspectRatio="none">
-          {t.peaks.map((v, i) => {
-            const h = 3 + v * 75;
-            const section = points.findLastIndex(
-              (s) => s <= (i * t.duration) / 720,
-            );
-            return (
-              <rect
-                key={i}
-                x={i}
-                width=".88"
-                y={40 - h / 2}
-                height={h}
-                fill={palette[section]}
-                opacity={(i * t.duration) / 720 < time ? 0.38 : 1}
-              />
-            );
-          })}
-        </svg>
-        <div className="needle" style={{ left: percent(time) }} />
-        <input
-          type="range"
-          min="0"
-          max={t.duration - 0.01}
-          step=".01"
-          value={time}
-          aria-label="Posició"
-          disabled={locked}
-          onChange={(e) => seek(+e.target.value)}
-        />
-      </div>
-      <div className="times">
-        <span>{fmt(time)}</span>
-        <span>{fmt(t.duration)}</span>
-      </div>
-    </div>
+      <Lyrics
+        track={dominant?.track ?? t}
+        time={dominant?.position(now) ?? time}
+      />
+    </>
   );
 }
 
@@ -306,20 +342,6 @@ function App() {
     };
   }, [refreshKey]);
   useEffect(() => {
-    if (!playing || library) return;
-    const id = setInterval(() => {
-      const m = mixer.current;
-      if (m?.active)
-        setTime(
-          Math.min(
-            m.active.track.duration,
-            m.active.position(m.ctx.currentTime),
-          ),
-        );
-    }, 65);
-    return () => clearInterval(id);
-  }, [playing, library]);
-  useEffect(() => {
     if (
       mixer.current?.active &&
       mixer.current.active.track.id !== current?.id
@@ -418,7 +440,9 @@ function App() {
   }
   function previous() {
     const prev = tracks.find((t) => t.id === history[0]);
-    if (!prev || time > 3) start(current!, 0, playing);
+    const m = mixer.current;
+    if (!prev || (m?.active?.position(m.ctx.currentTime) ?? time) > 3)
+      start(current!, 0, playing);
     else
       start(prev, 0, true, () => {
         setHistory((h) => h.slice(1));
@@ -575,6 +599,8 @@ function App() {
             <Wave
               track={current}
               time={time}
+              mixer={mixer.current}
+              playing={playing}
               locked={locked}
               seek={(s) => start(current, s, playing)}
             />

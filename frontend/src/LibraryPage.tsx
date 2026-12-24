@@ -212,6 +212,12 @@ export function LibraryPage({
             <small className="ai-count">
               <Sparkles size={13} /> Veu analitzada amb IA ·{" "}
               {tracks.filter((t) => t.ai).length}/{tracks.length}
+              {cloud && (
+                <span>
+                  · Amb lletra {tracks.filter((t) => t.hasLyrics).length}/
+                  {tracks.length}
+                </span>
+              )}
               {tracks.some((t) => !t.ai && !t.error) && (
                 <button
                   disabled={!online}

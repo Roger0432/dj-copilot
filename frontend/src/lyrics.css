@@ -1,0 +1,59 @@
+.elapsed {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #19191fa6;
+  pointer-events: none;
+}
+.lyrics {
+  grid-column: 1/-1;
+  min-width: 0;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.lyrics-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  color: #dfd7ff;
+}
+.lyrics-toggle svg:last-child {
+  margin-left: auto;
+}
+.lyrics-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.verse {
+  background: #121219;
+  border-radius: 14px;
+  padding: 14px 14px 4px;
+  overflow-wrap: anywhere;
+}
+.verse p {
+  font-weight: 800;
+  font-size: clamp(18px, 3vw, 26px);
+  color: var(--lime);
+  margin: 4px 0 8px;
+}
+.verse small {
+  display: block;
+  color: #b9b9c5;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.verse > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--dim);
+  font-size: 11px;
+  margin-top: 8px;
+  gap: 8px;
+}
+.verse button {
+  font-size: 12px;
+  color: #dfd7ff;
+  flex-shrink: 0;
+}
+.verse [role="alert"] {
+  color: #ff99ac;
+}

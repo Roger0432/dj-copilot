@@ -43,6 +43,14 @@ El mòbil només necessita l’àudio i les metadades per mesclar. Compara diver
 
 El navegador conserva el mode al dispositiu. Cada pestanya recorda les sis últimes transicions completades durant la sessió. **Esborra** neteja aquesta memòria sense modificar les cançons. Els salts de pista no compten com a mescles.
 
+## Lletra en directe
+
+Prem **Lletra** sota el reproductor. La línia activa segueix el rellotge d’àudio i la velocitat real dels reproductors. Durant la mescla la lletra canvia quan el volum de la pista entrant supera el de la sortint. **Importa LRC** permet desar marques de temps de la forma `[01:23.45]` amb la lletra pròpia. La lletra es desa amb la pista i només es demana en obrir el panell.
+
+L’anàlisi de veu durant la pujada estima quan hi ha veu. Per transcriure pistes pendents des d’aquest ordinador, executa `.\transcriu.ps1` des de l’arrel. En una altra instal·lació, instal·la les dependències de `desktop/requirements.txt` i executa `python desktop/lyrics.py`. Cal la contrasenya de la biblioteca a `data/access.txt`. El primer ús descarrega Whisper base. El PC processa l’àudio de la biblioteca en local i envia les línies i els temps al servidor privat. No substitueix els LRC. Pot ometre fragments o confondre paraules. Si hi ha menys de tres línies útils, no publica la transcripció.
+
+Les transcripcions del lot es conserven localment a `data/lyrics/`, fora de Git. Si s’atura el procés, torna a executar-lo per reprendre’l. Eliminar una pista del núvol no esborra aquesta còpia de text del PC.
+
 ## Prova ràpida en local
 
 En aquest ordinador, si el servidor està aturat, executa `.\start.ps1` des de l’arrel i obre [DJ Copilot](http://127.0.0.1:8086). La instal·lació local aprofita Python 3.12 gestionat per uv i les dependències de `.tools/packages`.

@@ -11,6 +11,7 @@ export type Track = {
   bars: number[];
   peaks: number[];
   ai?: { model: "effnet-voice-v1"; voice: number[] };
+  hasLyrics?: boolean;
   demo: boolean;
   error?: string;
   sections: { intro: number; verse: number; drop: number; outro: number };
@@ -96,15 +97,17 @@ function deck(
     track,
     position,
     stable: release + recovery,
+    dominantAt: start,
   };
 }
 
 export class Mixer {
-  ctx = new AudioContext();
+  ctx = new AudioContext({ latencyHint: "playback" });
   master = this.ctx.createGain();
   active?: ReturnType<typeof deck>;
   incoming?: ReturnType<typeof deck>;
   cache = new Map<string, Promise<AudioBuffer>>();
+  private downloads = new Map<string, AbortController>();
   private pending?: { start: number; undo: () => void };
   onStart = () => {};
   cancelPending() {
@@ -124,6 +127,8 @@ export class Mixer {
       deck.source.stop();
     }
     this.incoming = this.active = undefined;
+    for (const controller of this.downloads.values()) controller.abort();
+    this.downloads.clear();
     this.cache.clear();
   }
   constructor() {
@@ -133,13 +138,21 @@ export class Mixer {
   load(t: Track) {
     const cached = this.cache.get(t.id);
     if (cached) return cached;
-    const loading = fetch("/api/audio/" + t.id)
+    const controller = new AbortController();
+    this.downloads.set(t.id, controller);
+    const loading = fetch("/api/audio/" + t.id, { signal: controller.signal })
       .then(async (r) => {
         if (!r.ok) throw Error("No s’ha pogut carregar la pista");
-        return this.ctx.decodeAudioData(await r.arrayBuffer());
+        const bytes = await r.arrayBuffer();
+        controller.signal.throwIfAborted();
+        return this.ctx.decodeAudioData(bytes);
+      })
+      .finally(() => {
+        if (this.downloads.get(t.id) === controller)
+          this.downloads.delete(t.id);
       })
       .catch((e) => {
-        this.cache.delete(t.id);
+        if (this.cache.get(t.id) === loading) this.cache.delete(t.id);
         throw e;
       });
     this.cache.set(t.id, loading);
@@ -147,24 +160,29 @@ export class Mixer {
   }
   prepare(current: Track, next?: Track) {
     for (const id of this.cache.keys())
-      if (id !== current.id && id !== next?.id) this.cache.delete(id);
+      if (id !== current.id && id !== next?.id) {
+        this.downloads.get(id)?.abort();
+        this.cache.delete(id);
+      }
     if (next) void this.load(next).catch(() => {});
   }
   play(t: Track, buffer: AudioBuffer, offset: number) {
     this.cancelPending();
     if (this.incoming) throw Error("La transició ja ha començat");
-    if (this.active) {
-      this.active.source.onended = null;
-      this.active.source.stop();
+    const start = this.ctx.currentTime + 0.025;
+    const old = this.active;
+    if (old) {
+      old.source.onended = null;
+      old.gain.cancelScheduledValues(start);
+      old.gain.setValueAtTime(1, start);
+      old.gain.linearRampToValueAtTime(0, start + 0.012);
+      old.source.stop(start + 0.012);
     }
-    this.active = deck(
-      this.ctx,
-      this.master,
-      t,
-      buffer,
-      this.ctx.currentTime + 0.015,
-      offset,
-    );
+    this.active = deck(this.ctx, this.master, t, buffer, start, offset);
+    if (old) {
+      this.active.gain.setValueAtTime(0, start);
+      this.active.gain.linearRampToValueAtTime(1, start + 0.012);
+    }
     this.active.source.onended = () => this.onFinish();
   }
   mix(next: Track, buffer: AudioBuffer, plan: Plan, automatic = false) {
@@ -190,7 +208,7 @@ export class Mixer {
     );
     if (length < 0.35) throw Error("No queda prou temps per mesclar");
     const end = start + length;
-    let sendNode: GainNode | undefined;
+    let clearEcho: (() => void) | undefined;
     const cut = style === "drop";
     const b = (this.incoming = deck(
       ctx,
@@ -220,6 +238,7 @@ export class Mixer {
           : style === "vinyl"
             ? Math.min(1.7, length)
             : length;
+    b.dominantAt = start + fade / 2;
     ramp(a.gain, 1, 0, start, start + fade);
     ramp(b.gain, 0, 1, start, start + fade);
     if (style === "smooth") {
@@ -241,7 +260,7 @@ export class Mixer {
       const delay = ctx.createDelay(),
         send = ctx.createGain(),
         feedback = ctx.createGain();
-      sendNode = send;
+      // Disconnect the feedback cycle once its tail falls silent, or on reschedule.
       delay.delayTime.value = 45 / a.track.bpm;
       feedback.gain.value = 0.44;
       send.gain.value = 0;
@@ -265,6 +284,20 @@ export class Mixer {
       delay.connect(room).connect(wet).connect(this.master);
       delay.connect(feedback).connect(delay);
       feedback.gain.setValueAtTime(0, end + 2);
+      const tail = ctx.createConstantSource();
+      tail.offset.value = 0;
+      tail.connect(this.master);
+      clearEcho = () => {
+        tail.onended = null;
+        if (ctx.currentTime < end + 3) tail.stop();
+        tail.disconnect();
+        a.source.disconnect(send);
+        for (const node of [send, delay, feedback, room, wet])
+          node.disconnect();
+      };
+      tail.onended = clearEcho;
+      tail.start(start);
+      tail.stop(end + 3);
     }
     // Schedule audio now. This silent marker only updates the UI, even if JS
     // timers are throttled in the background. Pausing freezes the same clock.
@@ -288,7 +321,7 @@ export class Mixer {
           marker.stop();
           marker.disconnect();
           b.source.stop();
-          if (sendNode) a.source.disconnect(sendNode);
+          clearEcho?.();
           for (const param of [a.gain, a.bass, a.mid, a.source.playbackRate]) {
             param.cancelScheduledValues(start);
           }
