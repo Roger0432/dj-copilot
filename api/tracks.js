@@ -11,8 +11,10 @@ async function loadTrack(file) {
   const data = await readTrack(file.pathname);
   if (!data) return null; // Deleted between list() and get().
   if (cache.size >= 256) cache.delete(cache.keys().next().value);
-  cache.set(file.pathname, data);
-  return data.track;
+  const { lyrics, ...meta } = data.track;
+  const track = { ...meta, hasLyrics: Boolean(lyrics) };
+  cache.set(file.pathname, { etag: data.etag, track });
+  return track;
 }
 
 export default async function tracks(req, res) {

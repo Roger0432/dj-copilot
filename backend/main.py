@@ -43,7 +43,9 @@ def tracks():
     with closing(sqlite3.connect(library.DB)) as db:
         return [
             json.loads(row[0])
-            for row in db.execute("SELECT meta FROM tracks ORDER BY path")
+            for row in db.execute(
+                "SELECT json_remove(meta, '$.lyrics') FROM tracks ORDER BY path"
+            )
         ]
 
 
@@ -143,6 +145,52 @@ def enrich(request: Request, data: dict):
         result = db.execute(
             "UPDATE tracks SET meta=json_set(meta,'$.ai',json(?)) WHERE id=?",
             (json.dumps({"model": ai["model"], "voice": voice}), uid),
+        )
+        if not result.rowcount:
+            raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.get("/api/lyrics")
+def lyrics(id: str):
+    with closing(sqlite3.connect(library.DB)) as db:
+        row = db.execute(
+            "SELECT json_extract(meta,'$.lyrics') FROM tracks WHERE id=?", (id,)
+        ).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
+
+
+@app.post("/api/lyrics")
+def save_lyrics(request: Request, data: dict):
+    if not can_write(request):
+        raise HTTPException(403)
+    lines = data.get("lines")
+    if (
+        not isinstance(data.get("id"), str)
+        or data.get("source") != "lrc"
+        or not isinstance(lines, list)
+        or not 1 <= len(lines) <= 600
+    ):
+        raise HTTPException(400)
+    last = -1
+    for line in lines:
+        if not isinstance(line, list) or len(line) != 3:
+            raise HTTPException(400)
+        start, end, text = line
+        if (
+            type(start) not in (int, float)
+            or type(end) not in (int, float)
+            or not 0 <= start < end <= 902
+            or start <= last
+            or not isinstance(text, str)
+            or not 1 <= len(text.strip()) <= 240
+        ):
+            raise HTTPException(400)
+        last = start
+    with closing(sqlite3.connect(library.DB)) as db, db:
+        result = db.execute(
+            "UPDATE tracks SET meta=json_set(meta,'$.lyrics',json(?)) WHERE id=?",
+            (json.dumps({"source": "lrc", "lines": lines}), data["id"]),
         )
         if not result.rowcount:
             raise HTTPException(404)
