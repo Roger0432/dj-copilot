@@ -114,14 +114,18 @@ dialog {
 }
 .player {
   display: grid;
-  grid-template-columns: 232px 1fr auto;
+  grid-template-columns: 140px minmax(0, 1fr) auto;
   grid-template-areas: "art info controls" "art wave wave";
-  column-gap: 30px;
+  column-gap: 20px;
+  padding: 18px;
   align-items: center;
   background: linear-gradient(112deg, #26202c, #1a1a21 49%, #17181d);
 }
 .cover {
   width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  flex: none;
   border-radius: 15px;
   display: block;
 }
@@ -147,7 +151,7 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: clamp(23px, 3vw, 34px);
+  font-size: clamp(19px, 2.3vw, 26px);
   line-height: 1.25;
   letter-spacing: -1.25px;
   margin: 6px 0 2px;
@@ -184,8 +188,8 @@ h2 span {
   width: 42px;
 }
 .controls .play {
-  width: 62px;
-  height: 62px;
+  width: 50px;
+  height: 50px;
   background: var(--lime);
   border-radius: 50%;
   color: #13170d;
@@ -208,7 +212,7 @@ h2 span {
 .wave {
   grid-area: wave;
   min-width: 0;
-  margin-top: 17px;
+  margin-top: 7px;
 }
 .markers,
 .plot {
@@ -226,7 +230,7 @@ h2 span {
 .plot,
 .plot svg {
   width: 100%;
-  height: 64px;
+  height: 36px;
   display: block;
 }
 .plot input {
@@ -455,7 +459,7 @@ dialog p {
     grid-template-columns: 1fr;
   }
   .player {
-    grid-template-columns: 190px 1fr auto;
+    grid-template-columns: 112px minmax(0, 1fr) auto;
     column-gap: 20px;
   }
   .styles {
@@ -489,7 +493,7 @@ dialog p {
     gap: 0;
   }
   .player {
-    grid-template-columns: 100px 1fr;
+    grid-template-columns: 76px minmax(0, 1fr);
     grid-template-areas: "art info" "wave wave" "controls controls";
     column-gap: 16px;
   }
@@ -520,7 +524,7 @@ dialog p {
   }
   .plot,
   .plot svg {
-    height: 50px;
+    height: 30px;
   }
   .controls {
     justify-content: center;
@@ -602,7 +606,7 @@ dialog p {
     width: 32px;
   }
   .player {
-    grid-template-columns: 82px 1fr;
+    grid-template-columns: 66px minmax(0, 1fr);
   }
 }
 .upnext {
@@ -675,4 +679,68 @@ dialog p {
 .empty .cta {
   max-width: 250px;
   margin: 22px auto 0;
+}
+
+.cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.player .meta {
+  display: inline-flex;
+  margin: 0 0 0 10px;
+  vertical-align: middle;
+}
+.player .info p {
+  display: inline;
+  font-size: 14px;
+}
+.player h1 {
+  margin-top: 3px;
+}
+.player .plot input {
+  touch-action: pan-y;
+}
+.transition .styles {
+  margin-bottom: 14px;
+}
+.transition .styles button {
+  height: 44px;
+}
+.styles button:first-child {
+  grid-column: 1/-1;
+  justify-content: center;
+}
+.transition .cta {
+  margin-top: 14px;
+}
+.columns {
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .player {
+    padding: 12px;
+    column-gap: 12px;
+  }
+  .player .controls .play {
+    width: 44px;
+    height: 44px;
+  }
+  .player .wave {
+    margin-top: 10px;
+  }
+  .player .controls {
+    margin-top: -6px;
+  }
+  .player .meta b {
+    font-size: 10px;
+  }
+  .player .meta {
+    gap: 4px;
+    margin-left: 6px;
+  }
+  .player .info p {
+    font-size: 13px;
+  }
 }

@@ -398,31 +398,10 @@
     linear-gradient(155deg, #440c6e, #ff4560 60%, #441647);
   flex: none;
 }
-.album::before {
-  content: "";
+.album .cover {
   position: absolute;
-  inset: 30% 0 0;
-  background: linear-gradient(35deg, #0b102c, #211545b0);
-  clip-path: polygon(
-    0 20%,
-    24% 43%,
-    40% 40%,
-    53% 55%,
-    80% 34%,
-    100% 11%,
-    100% 100%,
-    0 100%
-  );
-}
-.album::after {
-  content: "";
-  position: absolute;
-  inset: 65% 0 0;
-  background: repeating-linear-gradient(
-    0deg,
-    #ff919533 0 1px,
-    transparent 1px 3px
-  );
+  inset: 0;
+  border-radius: inherit;
 }
 .album svg {
   opacity: 0;
@@ -438,21 +417,6 @@
 .record .album:focus-visible {
   background: linear-gradient(130deg, #402c53, #8f4178);
   color: white;
-}
-.album-1 {
-  filter: hue-rotate(275deg);
-}
-.album-2 {
-  filter: hue-rotate(192deg);
-}
-.album-3 {
-  filter: hue-rotate(26deg);
-}
-.album-4 {
-  filter: hue-rotate(230deg);
-}
-.album-5 {
-  filter: hue-rotate(126deg);
 }
 .no-records {
   display: grid;

@@ -50,7 +50,34 @@ const page = await browser.newPage({
 await page.addInitScript(() => {
   const original = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (destination, ...args) {
-    if (destination === this.context.destination && !window.probe) {
+    if (
+      (destination === this.context.destination ||
+        destination instanceof MediaStreamAudioDestinationNode) &&
+      !window.probe
+    ) {
+      // Inspect every render quantum, including while the main thread is busy.
+      const ctx = this.context;
+      const code = `registerProcessor("continuity",class extends AudioWorkletProcessor {
+        started=false; blocks=0; silent=0;
+        process(inputs){
+          const samples=inputs[0][0];
+          if(samples?.some(v=>Math.abs(v)>0.00001))this.started=true;
+          else if(this.started)this.silent++;
+          if(this.started && ++this.blocks%100===0)this.port.postMessage([this.blocks,this.silent]);
+          return true;
+        }
+      })`;
+      const url = URL.createObjectURL(
+        new Blob([code], { type: "text/javascript" }),
+      );
+      ctx.audioWorklet.addModule(url).then(() => {
+        URL.revokeObjectURL(url);
+        const meter = new AudioWorkletNode(ctx, "continuity", {
+          numberOfOutputs: 0,
+        });
+        original.call(this, meter);
+        meter.port.onmessage = (e) => (window.continuity = e.data);
+      });
       const analyser = this.context.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0;
@@ -67,6 +94,9 @@ await page.addInitScript(() => {
     return original.call(this, destination, ...args);
   };
 });
+await page.route("https://itunes.apple.com/**", (route) =>
+  route.fulfill({ json: { results: [] } }),
+);
 const errors = [];
 page.on("pageerror", (err) => errors.push(err.message));
 await page.route("**/api/tracks", (route) =>
@@ -106,10 +136,10 @@ const modal = page.locator("dialog[open]");
 page.setDefaultTimeout(7500);
 try {
   await page.goto(process.env.APP_URL || "http://127.0.0.1:8086");
-  for (const mode of ["Precís", "Festa", "Creatiu", "Natural"]) {
-    await button(mode).click();
-    assert.equal(await button(mode).getAttribute("aria-pressed"), "true");
-  }
+  await page.getByRole("searchbox").fill("alex");
+  await page.getByRole("searchbox").press("Enter");
+  await button("Treu de la cua Cel").click();
+  await page.getByRole("searchbox").fill("");
   await button("Afegeix pistes").click();
   const query = modal.getByRole("searchbox");
   await query.fill("alex");
@@ -131,14 +161,14 @@ try {
   await button("Mesclador").click();
   console.log("Search, folder, and touch gestures OK");
   const choice = page.locator(".styles [aria-pressed=true]");
-  assert.equal(await choice.innerText(), "Amb eco");
+  assert.equal(await choice.innerText(), "DJ automàtic");
   await button("Reprodueix").click();
   await page.getByText(/^Mescla a /).waitFor();
   await button("Treu de la cua Mar").click();
   await page.getByText(/Entrada o sortida curta/).waitFor();
-  assert.equal(await choice.innerText(), "Mescla suau");
+  assert.equal(await choice.innerText(), "DJ automàtic");
   await button("Amb eco").click();
-  await button("Restableix").click();
+  await button("DJ automàtic").click();
   const auto = page.getByRole("switch", { name: "Mescla automàtica" });
   await auto.click();
   assert.equal(await auto.getAttribute("aria-checked"), "false");
@@ -146,6 +176,11 @@ try {
   await button("Pausa").click();
   await button("Reprodueix").click();
   await page.getByText("EN TRANSICIÓ").waitFor({ timeout: 13500 });
+  assert.equal(await page.locator("h1").innerText(), "Llac");
+  assert.equal(
+    await page.evaluate(() => navigator.mediaSession.metadata.title),
+    "Llac",
+  );
   await page.waitForTimeout(3600);
   const [outgoing, cancelled, incoming] = await page.evaluate(() =>
     window.probe(),
@@ -160,7 +195,7 @@ try {
     .getByRole("heading", { name: "Llac", exact: true })
     .waitFor({ timeout: 11500 });
   assert.equal(await button("Restableix").count(), 0);
-  assert.equal(await choice.innerText(), "Mescla suau");
+  assert.equal(await choice.innerText(), "DJ automàtic");
   // The next pair should transition without touching any mix control,
   // even when the mixer view and its playback timer are unmounted.
   await button("Biblioteca").click();
@@ -173,13 +208,19 @@ try {
     (await memory()).map((p) => p.to),
     ["test-2", "test-3"],
   );
-  await button("Creatiu").click();
+  const [blocks, silent] = await page.evaluate(() => window.continuity);
+  console.log("Master render blocks", blocks, "silent", silent);
+  assert(blocks > 5000 && silent === 0);
   await page.reload();
   await page.locator(".mix-memory").waitFor();
-  assert.equal(await button("Creatiu").getAttribute("aria-pressed"), "true");
   await button("Esborra la memòria de sessió").click();
   await page.locator(".mix-memory").waitFor({ state: "detached" });
   assert.deepEqual(await memory(), []);
+  for (const name of ["Mar", "Llac", "Nit", "Sol"])
+    await button("Treu de la cua " + name).click();
+  await page.getByText(/Cua buida · Propostes/).waitFor();
+  await button("+ Totes").click();
+  assert.equal(await queued.count(), 3);
   assert.deepEqual(errors, []);
   console.log("Automatic transition and live rescheduling OK");
 } catch (e) {

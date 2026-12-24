@@ -19,23 +19,17 @@ import {
   SlidersHorizontal,
   LogOut,
   Music2,
-  Crosshair,
-  Leaf,
-  PartyPopper,
-  Shuffle,
   History,
 } from "lucide-react";
 import { Mixer, type Track } from "./audio";
 import { Lyrics } from "./Lyrics";
-import { Cover } from "./Cover";
+import { Cover, artwork } from "./Cover";
 import { Login } from "./Cloud";
 import { LibraryPage } from "./LibraryPage";
 import {
-  modes,
   planTransition,
   remember,
   type Choice,
-  type Mode,
   type Memory,
 } from "./transition";
 import { QueuePanel } from "./QueuePanel";
@@ -57,24 +51,20 @@ const sections = ["Intro", "Estrofa", "Drop", "Outro"];
 const palette = ["#56d8e6", "#a185ff", "#ff759f", "#ffc471"];
 const Peaks = memo(function Peaks({ track: t }: { track: Track }) {
   const points = Object.values(t.sections);
+  const paths = palette.map(() => "");
+  t.peaks.forEach((v, i) => {
+    const section = Math.max(
+      0,
+      points.findLastIndex((s) => s <= (i * t.duration) / t.peaks.length),
+    );
+    const h = Math.round(3 + v * 75);
+    paths[section] += "M" + (i + 0.5) + " " + (40 - h / 2) + "v" + h;
+  });
   return (
-    <svg viewBox="0 0 720 80" preserveAspectRatio="none">
-      {t.peaks.map((v, i) => {
-        const h = 3 + v * 75;
-        const section = points.findLastIndex(
-          (s) => s <= (i * t.duration) / 720,
-        );
-        return (
-          <rect
-            key={i}
-            x={i}
-            width=".88"
-            y={40 - h / 2}
-            height={h}
-            fill={palette[section]}
-          />
-        );
-      })}
+    <svg viewBox={"0 0 " + t.peaks.length + " 80"} preserveAspectRatio="none">
+      {paths.map((d, i) => (
+        <path key={i} d={d} stroke={palette[i]} strokeWidth=".88" />
+      ))}
     </svg>
   );
 });
@@ -97,7 +87,8 @@ function Wave({
   const [time, tick] = useState(initial);
   useEffect(() => {
     function update() {
-      const active = mixer?.active;
+      const active =
+        mixer?.incoming?.track.id === t.id ? mixer.incoming : mixer?.active;
       tick(
         mixer && active?.track.id === t.id
           ? Math.min(t.duration, active.position(mixer.ctx.currentTime))
@@ -109,10 +100,9 @@ function Wave({
     const id = setInterval(update, 100);
     return () => clearInterval(id);
   }, [mixer, t, playing, initial]);
-  const now = mixer?.ctx.currentTime ?? 0;
-  const incoming = mixer?.incoming;
-  const dominant =
-    incoming && now >= incoming.dominantAt ? incoming : undefined;
+  const [preview, setPreview] = useState<number>();
+  useEffect(() => setPreview(undefined), [t.id]);
+  const display = preview ?? time;
   const percent = (n: number) => (n / t.duration) * 100 + "%";
   return (
     <>
@@ -131,45 +121,41 @@ function Wave({
         </div>
         <div className="plot">
           <Peaks track={t} />
-          <div className="elapsed" style={{ width: percent(time) }} />
-          <div className="needle" style={{ left: percent(time) }} />
+          <div className="elapsed" style={{ width: percent(display) }} />
+          <div className="needle" style={{ left: percent(display) }} />
           <input
             type="range"
             min="0"
             max={t.duration - 0.01}
             step=".01"
-            value={time}
+            value={display}
             aria-label="Posició"
             disabled={locked}
-            onChange={(e) => seek(+e.target.value)}
+            onChange={(e) => setPreview(+e.target.value)}
+            onPointerUp={(e) => {
+              seek(+e.currentTarget.value);
+              setPreview(undefined);
+            }}
+            onPointerCancel={() => setPreview(undefined)}
+            onKeyUp={(e) => {
+              if (preview !== undefined) {
+                seek(+e.currentTarget.value);
+                setPreview(undefined);
+              }
+            }}
+            onBlur={() => setPreview(undefined)}
           />
         </div>
         <div className="times">
-          <span>{fmt(time)}</span>
+          <span>{fmt(display)}</span>
           <span>{fmt(t.duration)}</span>
         </div>
       </div>
-      <Lyrics
-        track={dominant?.track ?? t}
-        time={dominant?.position(now) ?? time}
-      />
+      <Lyrics track={t} time={time} />
     </>
   );
 }
 
-const modeIcons = {
-  precise: Crosshair,
-  natural: Leaf,
-  party: PartyPopper,
-  creative: Shuffle,
-};
-function initialMode(): Mode {
-  try {
-    const saved = localStorage.getItem("dj.mode");
-    if (saved && Object.hasOwn(modes, saved)) return saved as Mode;
-  } catch {}
-  return "natural";
-}
 function sessionMixes(): Memory[] {
   try {
     const entries = JSON.parse(sessionStorage.getItem("dj.mixes") ?? "[]");
@@ -216,15 +202,11 @@ function App() {
   const current = tracks.find((t) => t.id === order[0]);
   const next = tracks.find((t) => t.id === order[1]),
     locked = mixing || busy;
-  const [mode, setMode] = useState(initialMode);
+  const [entered, setEntered] = useState(false);
+  const shown = entered && next ? next : current;
   const [recent, setRecent] = useState(sessionMixes);
   const [seed, setSeed] = useState(newSeed);
   const following = tracks.find((t) => t.id === order[2]);
-  useEffect(() => {
-    try {
-      localStorage.setItem("dj.mode", mode);
-    } catch {}
-  }, [mode]);
   useEffect(() => {
     try {
       sessionStorage.setItem("dj.mixes", JSON.stringify(recent));
@@ -234,19 +216,16 @@ function App() {
     () =>
       current && next
         ? planTransition(current, next, choice, {
-            mode,
+            mode: "natural",
             recent,
             seed,
             following,
           })
         : undefined,
-    [current, next, choice, mode, recent, seed, following],
+    [current, next, choice, recent, seed, following],
   );
   const style = plan?.style ?? "smooth",
     bars = plan?.bars ?? 8;
-  useEffect(() => {
-    setChoice(undefined);
-  }, [current?.id, next?.id]);
   useEffect(() => {
     const m = mixer.current;
     const active = m?.active;
@@ -349,6 +328,7 @@ function App() {
       mixer.current.stop();
       setPlaying(false);
       setMixing(false);
+      setEntered(false);
       setTime(0);
     }
     if (current) mixer.current?.prepare(current, next);
@@ -364,6 +344,25 @@ function App() {
     const id = setTimeout(() => setNotice(""), 3500);
     return () => clearTimeout(id);
   }, [notice]);
+  // Some mobile browsers leave the audio clock interrupted after a call
+  // or screen lock. Resume only if the user still expects playback.
+  useEffect(() => {
+    const m = mixer.current;
+    if (!playing || !m) return;
+    const recover = () => {
+      if (document.hidden || !m.active || m.ctx.state === "running") return;
+      void m.resume().catch(() => {
+        setPlaying(false);
+        setNotice("Prem Reprodueix per reprendre l’àudio");
+      });
+    };
+    document.addEventListener("visibilitychange", recover);
+    window.addEventListener("pageshow", recover);
+    return () => {
+      document.removeEventListener("visibilitychange", recover);
+      window.removeEventListener("pageshow", recover);
+    };
+  }, [playing]);
   function navigate(show: boolean) {
     window.history.pushState(null, "", show ? "/biblioteca" : "/");
     setLibrary(show);
@@ -406,7 +405,7 @@ function App() {
   }, [order.length, tracks]);
   function connect() {
     const m = (mixer.current ??= new Mixer());
-    m.master.gain.value = volume;
+    if (!m.active) m.master.gain.value = volume;
     return m;
   }
   async function run(action: (m: Mixer) => Promise<void>) {
@@ -414,6 +413,10 @@ function App() {
     try {
       await action(connect());
     } catch (e) {
+      if (!mixer.current?.active) {
+        void mixer.current?.pause();
+        setPlaying(false);
+      }
       setNotice(e instanceof Error ? e.message : "Error de reproducció");
     } finally {
       setBusy(false);
@@ -421,8 +424,8 @@ function App() {
   }
   function start(t: Track, offset = 0, autoplay = true, change?: () => void) {
     void run(async (m) => {
-      if (autoplay) await m.ctx.resume();
-      else await m.ctx.suspend();
+      if (autoplay && (!playing || m.ctx.state !== "running")) await m.resume();
+      else if (!autoplay) await m.pause();
       const buffer = await m.load(t);
       m.play(t, buffer, offset);
       setGeneration((n) => n + 1);
@@ -451,11 +454,17 @@ function App() {
   }
   if (mixer.current) {
     const m = mixer.current;
-    m.onStart = () => setMixing(true);
+    m.onStart = () => {
+      setMixing(true);
+      setEntered(true);
+    };
     m.onFinish = () => {
-      if (next) skip();
-      else {
+      if (next) {
         m.active = undefined;
+        skip();
+      } else {
+        m.active = undefined;
+        void m.pause();
         setPlaying(false);
         setTime(0);
       }
@@ -464,6 +473,7 @@ function App() {
       setRecent((prev) => remember(prev, from, to, played));
       setSeed(newSeed());
       advance();
+      setEntered(false);
       setMixing(false);
       setTime(m.active!.position(m.ctx.currentTime));
     };
@@ -471,15 +481,15 @@ function App() {
   function toggle() {
     if (!mixer.current?.active) return start(current!, time);
     void run(async (m) => {
-      if (playing) await m.ctx.suspend();
-      else await m.ctx.resume();
+      if (playing) await m.pause();
+      else await m.resume();
       setPlaying(!playing);
     });
   }
   function mix() {
     if (!next || !current || !plan) return;
     void run(async (m) => {
-      await m.ctx.resume();
+      if (!playing || m.ctx.state !== "running") await m.resume();
       const [a, b] = await Promise.all([m.load(current), m.load(next)]);
       if (!m.active) m.play(current, a, time);
       setPlaying(true);
@@ -500,7 +510,7 @@ function App() {
       );
   }
   function art(t: Track) {
-    return <Cover index={tracks.indexOf(t)} />;
+    return <Cover track={t} />;
   }
   function metadata(t: Track) {
     return (
@@ -510,6 +520,72 @@ function App() {
       </span>
     );
   }
+  useEffect(() => {
+    if (!("mediaSession" in navigator) || !shown || login) return;
+    const session = navigator.mediaSession;
+    let live = true;
+    function publish(url: string) {
+      if (!live || !shown || typeof MediaMetadata === "undefined") return;
+      session.metadata = new MediaMetadata({
+        title: shown.title,
+        artist: shown.artist,
+        artwork: url
+          ? [{ src: url }]
+          : [{ src: location.origin + "/favicon.svg", type: "image/svg+xml" }],
+      });
+    }
+    publish("");
+    void artwork(shown).then(publish);
+    return () => {
+      live = false;
+      session.metadata = null;
+    };
+  }, [shown, login]);
+  useEffect(() => {
+    if (!("mediaSession" in navigator) || !shown || login) return;
+    const session = navigator.mediaSession;
+    session.playbackState = playing
+      ? "playing"
+      : mixer.current?.active
+        ? "paused"
+        : "none";
+    const actions: Partial<
+      Record<MediaSessionAction, MediaSessionActionHandler>
+    > = {
+      play: () => {
+        if (!playing && !busy) toggle();
+      },
+      pause: () => {
+        if (playing && !busy) toggle();
+      },
+      nexttrack: next && !locked ? skip : undefined,
+      previoustrack: !locked ? previous : undefined,
+      seekto: !locked
+        ? ({ seekTime }) => {
+            if (seekTime != null)
+              start(
+                shown,
+                Math.max(0, Math.min(shown.duration - 0.01, seekTime)),
+                playing,
+              );
+          }
+        : undefined,
+    };
+    for (const action of Object.keys(actions) as MediaSessionAction[]) {
+      try {
+        session.setActionHandler(action, actions[action] ?? null);
+      } catch {}
+    }
+    const m = mixer.current;
+    const deck = entered ? m?.incoming : m?.active;
+    if (m && deck && shown.duration > 0)
+      session.setPositionState?.({
+        duration: shown.duration,
+        position: Math.min(shown.duration, deck.position(m.ctx.currentTime)),
+        playbackRate: deck.source.playbackRate.value,
+      });
+    else session.setPositionState?.();
+  });
   if (login) return <Login />;
   return (
     <main>
@@ -579,10 +655,10 @@ function App() {
             })
           }
         />
-      ) : current ? (
+      ) : current && shown ? (
         <>
           <section className="player">
-            {art(current)}
+            {art(shown)}
             <div className="info">
               <strong className="live">
                 <AudioLines size={16} />{" "}
@@ -592,12 +668,12 @@ function App() {
                     ? "SONANT ARA"
                     : "PISTA ACTUAL"}
               </strong>
-              <h1>{current.title}</h1>
-              <p>{current.artist}</p>
-              {metadata(current)}
+              <h1>{shown.title}</h1>
+              <p>{shown.artist}</p>
+              {metadata(shown)}
             </div>
             <Wave
-              track={current}
+              track={shown}
               time={time}
               mixer={mixer.current}
               playing={playing}
@@ -669,47 +745,34 @@ function App() {
                   {automatic ? "Automàtica" : "Manual"}
                 </button>
               </div>
-              <div className="mode-title">
-                <h3>Creativitat</h3>
-                {next && current.ai && next.ai && (
-                  <span className="ai-count">
-                    <AudioLines size={14} />
-                    Veus · IA
-                  </span>
-                )}
+              <div
+                className="styles"
+                role="group"
+                aria-label="Tipus de transició"
+              >
+                <button
+                  disabled={locked}
+                  aria-pressed={!choice}
+                  onClick={() => setChoice(undefined)}
+                >
+                  <Sparkles /> DJ automàtic
+                </button>
+                {styles.map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    disabled={locked}
+                    aria-pressed={choice?.style === key}
+                    onClick={() => setChoice({ style: key })}
+                  >
+                    <Icon />
+                    {label}
+                  </button>
+                ))}
               </div>
-              <div className="modes" role="group" aria-label="Creativitat">
-                {(Object.keys(modes) as Mode[]).map((id) => {
-                  const Icon = modeIcons[id];
-                  return (
-                    <button
-                      key={id}
-                      disabled={locked}
-                      aria-pressed={mode === id}
-                      onClick={() => {
-                        setMode(id);
-                        setChoice(undefined);
-                      }}
-                    >
-                      <Icon size={17} />
-                      {modes[id][0]}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mode-description">{modes[mode][1]}</p>
               {next && plan ? (
                 <div className="proposal">
                   <p>
                     <Sparkles size={16} /> <b>{next.title}</b>
-                    {choice && (
-                      <button
-                        disabled={locked}
-                        onClick={() => setChoice(undefined)}
-                      >
-                        Restableix
-                      </button>
-                    )}
                   </p>
                   <small>
                     {mixing
@@ -723,7 +786,7 @@ function App() {
                               fmt(Math.round(scheduled ?? plan.bar)) +
                               " · " +
                               (choice
-                                ? "Ajust personalitzat per a aquesta pista."
+                                ? "Durada ajustada al ritme."
                                 : plan.reason))}
                   </small>
                 </div>
@@ -756,34 +819,6 @@ function App() {
                   </button>
                 </div>
               )}
-              <h3>Estil</h3>
-              <div className="styles">
-                {styles.map(([key, label, Icon]) => (
-                  <button
-                    key={key}
-                    disabled={locked || !next}
-                    aria-pressed={style === key}
-                    onClick={() => setChoice({ ...choice, style: key })}
-                  >
-                    <Icon />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <h3>Durada</h3>
-              <div className="duration">
-                {["Curta", "Mitjana", "Llarga"].map((l, i) => (
-                  <button
-                    key={i}
-                    disabled={locked || !next}
-                    aria-pressed={bars === 4 * 2 ** i}
-                    onClick={() => setChoice({ ...choice, bars: 4 * 2 ** i })}
-                  >
-                    {l}
-                    <small>{4 * 2 ** i} compassos</small>
-                  </button>
-                ))}
-              </div>
               <button className="cta" disabled={locked || !next} onClick={mix}>
                 <AudioLines />
                 {mixing
@@ -796,6 +831,7 @@ function App() {
               </button>
             </section>
             <QueuePanel
+              history={history}
               tracks={tracks}
               order={order}
               locked={locked}

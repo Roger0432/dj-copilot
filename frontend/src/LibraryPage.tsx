@@ -1,3 +1,4 @@
+import { Cover } from "./Cover";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpDown,
@@ -450,7 +451,7 @@ export function LibraryPage({
               const current = t.id === order[0];
               const inQueue = order.includes(t.id);
               const sound = current && playing;
-              const color = parseInt(t.id.slice(0, 4), 16) % 6 || 0;
+
               return (
                 <Swipe
                   key={t.id}
@@ -478,12 +479,11 @@ export function LibraryPage({
                     />
                     <button
                       aria-label={(sound ? "Pausa " : "Reprodueix ") + t.title}
-                      className={
-                        "album album-" + color + (sound ? " sounding" : "")
-                      }
+                      className={"album" + (sound ? " sounding" : "")}
                       disabled={locked || !!t.error}
                       onClick={() => (current ? toggle() : play(t))}
                     >
+                      <Cover track={t} />
                       {sound ? (
                         <Pause size={15} fill="currentColor" />
                       ) : (

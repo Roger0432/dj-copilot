@@ -18,10 +18,14 @@ export type Track = {
 };
 export type Style = "smooth" | "drop" | "echo" | "vinyl";
 
-export function smartOrder(current: Track, queue: Track[]) {
+export function smartOrder(
+  current: Track,
+  queue: Track[],
+  limit = queue.length,
+) {
   const rest = [...queue],
     sorted: Track[] = [];
-  while (rest.length) {
+  while (rest.length && sorted.length < limit) {
     const score = (t: Track) => {
       const d = Math.abs(parseInt(t.key) - parseInt(current.key));
       const distance = Math.min(d, 12 - d);
@@ -37,8 +41,8 @@ export function smartOrder(current: Track, queue: Track[]) {
             : 7 + distance)
       );
     };
-    rest.sort((a, b) => score(a) - score(b));
-    current = rest.shift()!;
+    const best = rest.reduce((a, b) => (score(a) <= score(b) ? a : b));
+    current = rest.splice(rest.indexOf(best), 1)[0];
     sorted.push(current);
   }
   return sorted;
@@ -73,6 +77,49 @@ function deck(
     source.playbackRate.setValueAtTime(rate, release);
     source.playbackRate.linearRampToValueAtTime(1, release + recovery);
   }
+  // Shape a build-up only after tempo recovery, independently of mix EQ.
+  const beat = 60 / track.bpm;
+  const drop = track.bars.find((t) => t >= track.sections.drop - beat / 2);
+  if (
+    drop !== undefined &&
+    drop < track.sections.outro &&
+    drop > offset + beat * 8
+  ) {
+    const at =
+      start + drop - offset - (rate - 1) * (release - start + recovery / 2);
+    const from = at - beat * 8;
+    const voice =
+      track.ai?.voice.slice(
+        Math.floor((drop - beat * 8) / 2),
+        Math.ceil(drop / 2),
+      ) ?? [];
+    const peak = (t: number) =>
+      track.peaks[Math.floor((t * track.peaks.length) / track.duration)] ?? 0;
+    const lift =
+      [0, 1, 2, 3].reduce(
+        (v, i) => v + peak(drop + i * beat) - peak(drop - (i + 1) * beat),
+        0,
+      ) / 4;
+    if (
+      from > release + recovery &&
+      lift > 0.045 &&
+      Math.max(0, ...voice) < 0.45
+    ) {
+      const depth = Math.min(7, 2 + lift * 14);
+      high.gain.setValueAtTime(0, from);
+      high.gain.linearRampToValueAtTime(-depth, at - beat);
+      high.gain.linearRampToValueAtTime(0, at);
+      // A restrained, tempo-synced echo on the final beat.
+      const delay = ctx.createDelay(2),
+        send = ctx.createGain();
+      delay.delayTime.value = beat / 2;
+      send.gain.value = 0;
+      send.gain.setValueAtTime(0, at - beat);
+      send.gain.linearRampToValueAtTime(0.13, at - 0.9 * beat);
+      send.gain.linearRampToValueAtTime(0, at - 0.5 * beat);
+      source.connect(send).connect(delay).connect(gain);
+    }
+  }
   source.start(start, offset);
   // Integral of the linear tempo ramp, in source seconds.
   function position(time: number) {
@@ -97,12 +144,13 @@ function deck(
     track,
     position,
     stable: release + recovery,
-    dominantAt: start,
   };
 }
 
 export class Mixer {
-  ctx = new AudioContext({ latencyHint: "playback" });
+  // Chromium's "playback" can give only 20 ms of output buffering.
+  // Leave headroom for scheduling jitter. All decks share this clock.
+  ctx = new AudioContext({ latencyHint: 0.08 });
   master = this.ctx.createGain();
   active?: ReturnType<typeof deck>;
   incoming?: ReturnType<typeof deck>;
@@ -119,6 +167,7 @@ export class Mixer {
   onFinish = () => {};
   onChange: (from: Track, to: Track, plan: Plan) => void = () => {};
   stop() {
+    this.output?.pause();
     this.cancelPending();
     this.pending = undefined;
     for (const deck of [this.active, this.incoming]) {
@@ -133,19 +182,62 @@ export class Mixer {
   }
   constructor() {
     this.master.gain.value = 0.78;
-    this.master.connect(this.ctx.destination);
+    // Route the actual mix through one media element on phones. Never play
+    // both destinations at once (the stream adds its own output latency).
+    if (
+      navigator.maxTouchPoints &&
+      "mediaSession" in navigator &&
+      this.ctx.createMediaStreamDestination
+    ) {
+      const output = this.ctx.createMediaStreamDestination();
+      const audio = new Audio();
+      audio.srcObject = output.stream;
+      this.master.connect(output);
+      this.output = audio;
+    } else this.master.connect(this.ctx.destination);
+  }
+  private output?: HTMLAudioElement;
+  async resume() {
+    const running = this.ctx.resume();
+    if (this.output) {
+      try {
+        await this.output.play();
+      } catch {
+        this.output.srcObject = null;
+        this.output = undefined;
+        this.master.disconnect();
+        this.master.connect(this.ctx.destination);
+      }
+    }
+    await running;
+  }
+  async pause() {
+    this.output?.pause();
+    await this.ctx.suspend();
   }
   load(t: Track) {
     const cached = this.cache.get(t.id);
     if (cached) return cached;
     const controller = new AbortController();
     this.downloads.set(t.id, controller);
-    const loading = fetch("/api/audio/" + t.id, { signal: controller.signal })
-      .then(async (r) => {
-        if (!r.ok) throw Error("No s’ha pogut carregar la pista");
-        const bytes = await r.arrayBuffer();
+    const download = async () => {
+      const r = await fetch("/api/audio/" + t.id, {
+        signal: controller.signal,
+        priority: "high",
+      });
+      if (!r.ok) throw Error("No s’ha pogut carregar la pista");
+      const bytes = await r.arrayBuffer();
+      controller.signal.throwIfAborted();
+      const buffer = await this.ctx.decodeAudioData(bytes);
+      controller.signal.throwIfAborted();
+      if (buffer.duration + 1 < t.duration)
+        throw Error("La pista ha arribat incompleta");
+      return buffer;
+    };
+    const loading = download()
+      .catch(() => {
         controller.signal.throwIfAborted();
-        return this.ctx.decodeAudioData(bytes);
+        return download();
       })
       .finally(() => {
         if (this.downloads.get(t.id) === controller)
@@ -169,7 +261,8 @@ export class Mixer {
   play(t: Track, buffer: AudioBuffer, offset: number) {
     this.cancelPending();
     if (this.incoming) throw Error("La transició ja ha començat");
-    const start = this.ctx.currentTime + 0.025;
+    const start =
+      this.ctx.currentTime + Math.max(0.04, this.ctx.baseLatency || 0);
     const old = this.active;
     if (old) {
       old.source.onended = null;
@@ -196,9 +289,7 @@ export class Mixer {
     const bar =
       a.track.bars.find(
         (b) => b >= pos && (!automatic || b >= plan.bar - 0.001),
-      ) ?? (automatic ? pos : undefined);
-    if (bar === undefined)
-      throw Error("Ja no queda cap compàs. Passa a la següent pista.");
+      ) ?? pos;
     const start = earliest + bar - pos;
 
     const length = Math.min(
@@ -210,16 +301,6 @@ export class Mixer {
     const end = start + length;
     let clearEcho: (() => void) | undefined;
     const cut = style === "drop";
-    const b = (this.incoming = deck(
-      ctx,
-      this.master,
-      next,
-      buffer,
-      start,
-      offset,
-      rate,
-      end,
-    ));
     const ramp = (
       param: AudioParam,
       from: number,
@@ -238,12 +319,27 @@ export class Mixer {
           : style === "vinyl"
             ? Math.min(1.7, length)
             : length;
-    b.dominantAt = start + fade / 2;
-    ramp(a.gain, 1, 0, start, start + fade);
-    ramp(b.gain, 0, 1, start, start + fade);
+    const b = (this.incoming = deck(
+      ctx,
+      this.master,
+      next,
+      buffer,
+      start,
+      offset,
+      rate,
+      start + fade,
+    ));
+    // Equal-power overlap. Separate ramps can be cancelled before the downbeat.
+    for (let i = 0; i <= 16; i++) {
+      const angle = (i * Math.PI) / 32,
+        at = start + (fade * i) / 16;
+      const method = i ? "linearRampToValueAtTime" : "setValueAtTime";
+      a.gain[method](Math.cos(angle), at);
+      b.gain[method](Math.sin(angle), at);
+    }
     if (style === "smooth") {
-      ramp(a.bass, 0, -28, start + 0.25 * length, start + 0.54 * length);
-      ramp(b.bass, -28, 0, start + 0.43 * length, start + 0.74 * length);
+      ramp(a.bass, 0, -18, start + 0.38 * length, start + 0.68 * length);
+      ramp(b.bass, -18, 0, start + 0.26 * length, start + 0.54 * length);
       ramp(a.mid, 0, -5, start, end);
       ramp(b.high, -4, 0, start, end);
     }
@@ -267,21 +363,6 @@ export class Mixer {
       ramp(send.gain, 0, 0.4, start, start + 0.18);
       ramp(send.gain, 0.4, 0, start + fade * 0.6, start + fade);
       a.source.connect(send).connect(delay).connect(this.master);
-      const room = ctx.createConvolver(),
-        wet = ctx.createGain();
-      const impulse = ctx.createBuffer(
-        2,
-        Math.round(ctx.sampleRate * 0.8),
-        ctx.sampleRate,
-      );
-      for (let channel = 0; channel < 2; channel++) {
-        const samples = impulse.getChannelData(channel);
-        for (let i = 0; i < samples.length; i++)
-          samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
-      }
-      room.buffer = impulse;
-      wet.gain.value = 0.18;
-      delay.connect(room).connect(wet).connect(this.master);
       delay.connect(feedback).connect(delay);
       feedback.gain.setValueAtTime(0, end + 2);
       const tail = ctx.createConstantSource();
@@ -292,8 +373,7 @@ export class Mixer {
         if (ctx.currentTime < end + 3) tail.stop();
         tail.disconnect();
         a.source.disconnect(send);
-        for (const node of [send, delay, feedback, room, wet])
-          node.disconnect();
+        for (const node of [send, delay, feedback]) node.disconnect();
       };
       tail.onended = clearEcho;
       tail.start(start);
@@ -301,7 +381,7 @@ export class Mixer {
     }
     // Schedule audio now. This silent marker only updates the UI, even if JS
     // timers are throttled in the background. Pausing freezes the same clock.
-    if (automatic) {
+    {
       const marker = ctx.createConstantSource();
       marker.offset.value = 0;
       marker.connect(this.master);
@@ -314,22 +394,28 @@ export class Mixer {
       marker.start(start);
       marker.stop(start + 0.001);
       const finished = a.source.onended;
-      this.pending = {
-        start,
-        undo: () => {
-          marker.onended = null;
-          marker.stop();
-          marker.disconnect();
-          b.source.stop();
-          clearEcho?.();
-          for (const param of [a.gain, a.bass, a.mid, a.source.playbackRate]) {
-            param.cancelScheduledValues(start);
-          }
-          // A later stop replaces the earlier scheduled stop. Let the buffer end naturally.
-          a.source.stop(ctx.currentTime + a.track.duration + 5);
-          a.source.onended = finished;
-        },
-      };
+      if (automatic)
+        this.pending = {
+          start,
+          undo: () => {
+            marker.onended = null;
+            marker.stop();
+            marker.disconnect();
+            b.source.stop();
+            clearEcho?.();
+            for (const param of [
+              a.gain,
+              a.bass,
+              a.mid,
+              a.source.playbackRate,
+            ]) {
+              param.cancelScheduledValues(start);
+            }
+            // A later stop replaces the earlier scheduled stop. Let the buffer end naturally.
+            a.source.stop(ctx.currentTime + a.track.duration + 5);
+            a.source.onended = finished;
+          },
+        };
     }
     a.source.onended = () => {
       this.pending = undefined;
@@ -338,7 +424,7 @@ export class Mixer {
       b.source.onended = () => this.onFinish();
       this.onChange(a.track, next, { ...plan, bar });
     };
-    a.source.stop(end);
+    a.source.stop(start + fade);
     return bar;
   }
 }

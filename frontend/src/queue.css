@@ -148,7 +148,7 @@
   overflow: auto;
   scrollbar-width: thin;
 }
-.queued .swipe {
+.queued .swipe:nth-child(n + 9) {
   content-visibility: auto;
   contain-intrinsic-size: auto 74px;
 }
@@ -260,19 +260,11 @@
   }
 }
 
-.mode-title,
 .ai-count,
 .mix-memory {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.mode-title {
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.mode-title h3 {
-  margin: 0;
 }
 .ai-count {
   flex-wrap: wrap;
@@ -282,34 +274,6 @@
 }
 .catalog-title .ai-count {
   margin-top: 5px;
-}
-.modes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 4px;
-  background: #101014;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  gap: 3px;
-}
-.modes button {
-  font-size: 12px;
-  gap: 5px;
-  padding: 0;
-  min-height: 50px;
-  color: #b9b9c5;
-  flex-direction: column;
-  border-radius: 10px;
-}
-.modes button[aria-pressed="true"] {
-  color: #1a240d;
-  background: var(--lime);
-}
-.mode-description {
-  font-size: 12px;
-  color: #bcbcca;
-  margin: 8px 0 14px;
-  line-height: 1.45;
 }
 .mix-memory {
   font-size: 11px;
@@ -327,17 +291,78 @@
 .mix-memory svg:last-of-type {
   color: #ded6ff;
 }
-@media (min-width: 1000px) {
-  .modes button {
-    flex-direction: row;
-    min-height: 42px;
-  }
-}
-
-
 .ai-count button {
   font-size: 12px;
   color: var(--lime);
   padding: 0 3px;
   min-height: 32px;
+}
+
+.find-song {
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-right: 6px;
+}
+.find-song input {
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: none;
+  color: white;
+  font: inherit;
+  font-size: 16px;
+}
+.find-song button,
+.quick button {
+  color: var(--lime);
+  font-size: 12px;
+}
+.quick {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.quick .row {
+  margin: 0;
+  color: #d4c7fc;
+  font-size: 12px;
+}
+.quick strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.quick .suggest {
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+}
+.suggest .name {
+  color: white;
+  font-size: 13px;
+}
+.suggest .name small {
+  font-size: 11px;
+  margin: 0;
+}
+.pick-item .cover,
+.suggest .cover {
+  width: 34px;
+  border-radius: 6px;
+}
+.queue .track {
+  min-height: 60px;
+}
+.queue .track .cover {
+  width: 38px;
+}
+@media (max-width: 380px) {
+  .quick strong {
+    font-size: 11px;
+  }
+  .transition .styles button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
 }

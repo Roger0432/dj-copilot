@@ -18,13 +18,17 @@ La contrasenya original està a `data/access.txt` de l’ordinador de configurac
 
 ## Cua i transicions
 
-Des del mesclador, prem **Cerca una cançó o artista** per buscar pistes per títol, artista o carpeta. Llisca una pista o una carpeta cap a la dreta per afegir-la a la cua. També pots prémer el signe més. A la Biblioteca pots fer el mateix amb una cançó o amb el nom de la carpeta oberta. Les pistes que ja hi són no es dupliquen. Per treure una pista de la cua, llisca cap a l’esquerra o prem la creu. La música que tens desada queda intacta.
+Escriu a **Cançó o artista** i prem Retorn per afegir el primer resultat o toca la fila que vulguis. **Carpetes** obre el selector amb gestos per afegir pistes i carpetes senceres. Pots treure una pista de la cua lliscant cap a l’esquerra o amb la creu. Les propostes es basen en el tempo i la tonalitat de l’última pista i prioritzen les que no han sonat recentment. Prem **+ Totes** per afegir-les juntes.
+
+Per trobar les portades, el navegador consulta iTunes amb el títol i l’artista de les pistes visibles. Desa l’adreça de la imatge al dispositiu fins a 30 dies. Les demos i les pistes sense coincidència mostren una il·lustració. Els fitxers d’àudio es mantenen privats.
 
 Amb **Automàtica** activada, només cal prémer reproduir i tenir una pista a la cua. La targeta indica el moment previst dins la pista actual i explica la tria. El motor calcula una proposta per a cada parella amb regles sobre els BPM, la tonalitat Camelot, l’energia, les seccions i els silencis. Pot triar una mescla suau, eco, frenada o una entrada directa al drop. Aquesta darrera opció salta l’inici de la pista entrant.
 
-Canvia l’estil o la durada per personalitzar només aquesta transició. **Restableix** recupera la proposta. **Mescla al següent compàs** avança la mescla sense esperar el punt previst. Desactiva l’interruptor per passar a **Manual**, on només es mescla quan ho demanes. Treure o reordenar la pista següent recalcula la proposta. Els controls queden bloquejats durant la mescla, excepte la pausa.
+Tria un sol tipus de transició o deixa **DJ automàtic**. El motor calcula la durada. **Mescla al següent compàs** avança la mescla sense esperar el punt previst. Desactiva l’interruptor per passar a **Manual**. Durant la mescla pots posar en pausa les dues pistes i afegir propostes a la cua.
 
-## Veu i modes de creativitat
+Als mòbils compatibles, Media Session publica títol, artista, portada i controls del sistema. El navegador decideix si mostra la notificació.
+
+## Veu i efectes
 
 En pujar pistes des de l’ordinador, el navegador executa Discogs-EffNet i el classificador Voice/Instrumental de l’MTG amb ONNX Runtime Web. L’ordinador estima la presència de veu cada dos segons i envia les puntuacions a `POST /api/enrich`. El servidor continua calculant el tempo, la tonalitat i les seccions. Els pesos es distribueixen amb la [llicència dels models](frontend/public/models/LICENSE.txt) per a ús no comercial.
 
@@ -36,16 +40,13 @@ python desktop/analyze.py
 
 El mòbil només necessita l’àudio i les metadades per mesclar. Compara diverses entrades i sortides i penalitza les coincidències de veu durant la mescla. Aquest càlcul es fa per al moment previst de la transició automàtica. Si avances la mescla, la veu pot coincidir en un altre punt.
 
-- **Precís** repeteix la mateixa proposta per a una parella de pistes amb les mateixes dades.
-- **Natural** és el mode inicial. Té en compte les últimes mescles i afavoreix les entrades fluides.
-- **Festa** afavoreix els canvis ràpids i l’entrada al drop.
-- **Creatiu** amplia la varietat d’efectes, durades i punts de mescla.
+Quan detecta una pujada d’energia abans del drop, el mesclador pot suavitzar els aguts i aplicar un eco de mig temps. Si hi ha anàlisi vocal, evita aquest efecte als fragments amb veu prominent.
 
-El navegador conserva el mode al dispositiu. Cada pestanya recorda les sis últimes transicions completades durant la sessió. **Esborra** neteja aquesta memòria sense modificar les cançons. Els salts de pista no compten com a mescles.
+Cada pestanya recorda les sis últimes transicions completades durant la sessió. **Esborra** neteja aquesta memòria sense modificar les cançons. Els salts de pista no compten com a mescles.
 
 ## Lletra en directe
 
-Prem **Lletra** sota el reproductor. La línia activa segueix el rellotge d’àudio i la velocitat real dels reproductors. Durant la mescla la lletra canvia quan el volum de la pista entrant supera el de la sortint. **Importa LRC** permet desar marques de temps de la forma `[01:23.45]` amb la lletra pròpia. La lletra es desa amb la pista i només es demana en obrir el panell.
+Prem **Lletra** sota el reproductor. La línia activa segueix el rellotge d’àudio i la velocitat real dels reproductors. El títol, la portada i la lletra canvien quan comença a sonar la pista entrant. **Importa LRC** permet desar marques de temps de la forma `[01:23.45]` amb la lletra pròpia. La lletra es desa amb la pista i només es demana en obrir el panell.
 
 L’anàlisi de veu durant la pujada estima quan hi ha veu. Per transcriure pistes pendents des d’aquest ordinador, executa `.\transcriu.ps1` des de l’arrel. En una altra instal·lació, instal·la les dependències de `desktop/requirements.txt` i executa `python desktop/lyrics.py`. Cal la contrasenya de la biblioteca a `data/access.txt`. El primer ús descarrega Whisper base. El PC processa l’àudio de la biblioteca en local i envia les línies i els temps al servidor privat. No substitueix els LRC. Pot ometre fragments o confondre paraules. Si hi ha menys de tres línies útils, no publica la transcripció.
 
@@ -59,8 +60,8 @@ A [la biblioteca local](http://127.0.0.1:8086/biblioteca) només es poden modifi
 
 1. Prem ▶ i escolta la pista actual. Pots tocar la forma d’ona o els noms de les seccions per saltar-hi.
 2. Tria una pista des de **Biblioteca**. Puja-la amb la fletxa fins al primer lloc de la cua o prem **Ordre intel·ligent** per combinar proximitat de tempo i compatibilitat Camelot.
-3. Deixa que el mesclador faci la transició o tria un estil i una durada. Per avançar-la, prem **Mescla al següent compàs**.
-4. Durant la mescla pots posar en pausa tots dos reproductors. La pista entrant recupera el tempo original durant un compàs. En el tall de festa i la frenada, la durada seleccionada determina quant temps es manté el tempo sincronitzat. El canvi audible és ràpid.
+3. Deixa que el mesclador faci la transició o tria un estil. Per avançar-la, prem **Mescla al següent compàs**.
+4. Durant la mescla pots posar en pausa tots dos reproductors. La pista entrant recupera el tempo original durant un compàs.
 
 Copia fitxers complets MP3, WAV o FLAC de 12 segons o més a `music/`. El nom recomanat és `Artista - Títol.flac`. El servidor comprova la carpeta cada cinc segons i la biblioteca es refresca cada vuit segons. La primera anàlisi pot trigar. Els errors queden registrats fins que es modifica el fitxer. La cua és temporal. En carregar la pàgina s’agafen fins a cinc pistes analitzades. Pots retirar les demos movent la carpeta `music/demo/` fora de `music/`.
 
@@ -91,14 +92,14 @@ Per provar-ho al mòbil dins d’una xarxa privada de confiança, inicia una alt
 | music/ | Àudio privat, exclòs del control de versions |
 | data/ | SQLite, registres i captures de prova locals |
 | frontend/src/main.tsx | React 19.3.1, TypeScript 5.9.3 i Vite 7.3.8, biblioteca i cua |
-| frontend/src/audio.ts | Web Audio API, dos reproductors, EQ de tres bandes, eco, reverberació i ordre Camelot |
+| frontend/src/audio.ts | Web Audio API, dos reproductors, EQ de tres bandes, eco i ordre Camelot |
 | frontend/src/Cover.tsx i style.css | Portades SVG generades, disseny adaptable i tipografia local |
 
 `GET /api/tracks` retorna les metadades i les posicions en segons de cada temps, compàs i secció. `GET /api/audio/{id}` serveix el fitxer original. El navegador descodifica les pistes senceres en AudioBuffer abans de programar les fonts i els paràmetres amb AudioContext.currentTime. La memòria necessària augmenta amb la durada, la freqüència de mostreig i el nombre de canals.
 
 ## Validació
 
-Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, executa `python -m unittest backend.test_demo` amb les dependències instal·lades. Dins de `frontend/`, executa `npx playwright install chromium` i `npm test`. La prova comprova la cua, la pausa i el canvi de títol en els quatre estils, i desa captures de mòbil i escriptori. La prova addicional de cua simula gestos tàctils i comprova amb tons sintètics que sonen les dues pistes previstes i que la pista retirada no hi intervé. No mesura la qualitat perceptiva del so.
+Amb el servidor en marxa, les sis demos analitzades i sense altres pistes, executa `python -m unittest backend.test_demo` amb les dependències instal·lades. Dins de `frontend/`, executa `npx playwright install chromium` i `npm test`. La prova comprova la cua, la pausa i el canvi de títol en els quatre estils, i desa captures de mòbil i escriptori. La prova addicional de cua simula gestos tàctils i comprova amb tons sintètics que sonen les dues pistes previstes i que la pista retirada no hi intervé. També compta els blocs silenciosos de la sortida del mesclador. La prova dels quatre estils registra les estadístiques de sortida del navegador si estan disponibles. Aquestes proves no mesuren la qualitat perceptiva del so.
 
 ## Límits de la primera versió
 
